@@ -111,7 +111,9 @@ export function createApp(db: DatabaseSync, svc: Service, chain: Chain, accounts
     const base = BigInt(Math.round(amt * 100)) * 10n ** BigInt(chain.decimals) / 100n;
     const bal = await chain.tokenBalance(w);
     if (base > bal) throw new HttpError(400, `You only have ${svc.toUi(bal)} ${extra.tokenSymbol}`);
-    const sig = await chain.custodialTransfer(accounts.keypair(u), to, base);
+    // The vault never pays to open token accounts for withdrawal addresses (that would drain its SOL).
+    if (!(await chain.hasTokenAccount(to))) throw new HttpError(400, `That address has no ${extra.tokenSymbol} account yet. Withdraw to a wallet that already holds ${extra.tokenSymbol}, such as the one you bought it with.`);
+    const sig = await chain.custodialTransfer(accounts.keypair(u), to, base, undefined, { createDest: false });
     accounts.logWithdrawal(u.id, to, base, sig);
     res.json({ ok: true, signature: sig });
   });

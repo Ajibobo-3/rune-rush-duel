@@ -26,7 +26,9 @@ export interface Chain {
   broadcast(rawTx: string): Promise<void>;
   checkSignature(sig: string, lastValidBlockHeight: number): Promise<SigStatus>;
   /** Move tokens out of a custodial (e-wallet) account. The vault pays the network fee. Returns the confirmed signature. */
-  custodialTransfer(from: Keypair, to: string, amount: bigint, memo?: string): Promise<string>;
+  custodialTransfer(from: Keypair, to: string, amount: bigint, memo?: string, opts?: { createDest?: boolean }): Promise<string>;
+  /** True if the wallet already has a token account for the stake token. */
+  hasTokenAccount(owner: string): Promise<boolean>;
   tokenBalance(owner: string): Promise<bigint>;
   /** Vault SOL balance in SOL (pays network fees). */
   vaultSol(): Promise<number>;
@@ -63,7 +65,9 @@ export async function createSolanaChain(opts: {
     await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
     console.log(`Created vault token account ${vaultAta.toBase58()}`);
   }
-  const priorityFee = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 20_000 });
+  // Keep network fees tiny: ~100k compute units at 1,000 micro-lamports = 100 lamports of priority fee per tx.
+  const priorityFee = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_000 });
+  const cuLimit = ComputeBudgetProgram.setComputeUnitLimit({ units: 100_000 });
 
   const isParsed = (ix: ParsedInstruction | PartiallyDecodedInstruction): ix is ParsedInstruction => 'parsed' in ix;
 
@@ -78,7 +82,7 @@ export async function createSolanaChain(opts: {
       const source = getAssociatedTokenAddressSync(mint, owner, false, programId);
       const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
       const t = new Transaction({ feePayer: owner, blockhash, lastValidBlockHeight });
-      t.add(priorityFee);
+      t.add(cuLimit, priorityFee);
       t.add(createTransferCheckedInstruction(source, mint, vaultAta, owner, amount, decimals, [], programId));
       t.add(new TransactionInstruction({
         programId: MEMO_PROGRAM_ID,
@@ -121,7 +125,7 @@ export async function createSolanaChain(opts: {
       const dest = getAssociatedTokenAddressSync(mint, owner, true, programId);
       const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
       const t = new Transaction({ feePayer: vault.publicKey, blockhash, lastValidBlockHeight });
-      t.add(priorityFee);
+      t.add(cuLimit, priorityFee);
       t.add(createAssociatedTokenAccountIdempotentInstruction(vault.publicKey, dest, owner, mint, programId));
       t.add(createTransferCheckedInstruction(vaultAta, mint, dest, vault.publicKey, amount, decimals, [], programId));
       t.sign(vault);
@@ -136,14 +140,18 @@ export async function createSolanaChain(opts: {
       await conn.sendRawTransaction(Buffer.from(rawTx, 'base64'), { skipPreflight: false, maxRetries: 5 });
     },
 
-    async custodialTransfer(from, to, amount, memo) {
+    async hasTokenAccount(owner) {
+      return !!(await conn.getAccountInfo(getAssociatedTokenAddressSync(mint, new PublicKey(owner), true, programId)));
+    },
+
+    async custodialTransfer(from, to, amount, memo, opts) {
       const toOwner = new PublicKey(to);
       const src = getAssociatedTokenAddressSync(mint, from.publicKey, false, programId);
       const dest = getAssociatedTokenAddressSync(mint, toOwner, true, programId);
       const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
       const t = new Transaction({ feePayer: vault.publicKey, blockhash, lastValidBlockHeight });
-      t.add(priorityFee);
-      if (!toOwner.equals(vault.publicKey)) t.add(createAssociatedTokenAccountIdempotentInstruction(vault.publicKey, dest, toOwner, mint, programId));
+      t.add(cuLimit, priorityFee);
+      if (!toOwner.equals(vault.publicKey) && opts?.createDest !== false) t.add(createAssociatedTokenAccountIdempotentInstruction(vault.publicKey, dest, toOwner, mint, programId));
       t.add(createTransferCheckedInstruction(src, mint, dest, from.publicKey, amount, decimals, [], programId));
       if (memo) t.add(new TransactionInstruction({ programId: MEMO_PROGRAM_ID, keys: [{ pubkey: from.publicKey, isSigner: true, isWritable: false }], data: Buffer.from(memo, 'utf8') }));
       t.sign(vault, from);
@@ -226,6 +234,7 @@ export function createMockChain(): Chain & { sent: { to: string; amount: bigint 
     },
     async tokenBalance(owner) { return bal(owner); },
     async vaultSol() { return 1; },
+    async hasTokenAccount() { return true; },
     async faucet(owner, amount) { balances.set(owner, bal(owner) + amount); return 'mock:faucet'; },
   };
 }

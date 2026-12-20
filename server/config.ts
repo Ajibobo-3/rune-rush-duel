@@ -16,7 +16,7 @@ export const config = {
   publicRpcUrl: process.env.PUBLIC_RPC_URL ?? '',
   minWithdraw: num('MIN_WITHDRAW', 500),
   maxWithdrawsPerDay: num('MAX_WITHDRAWS_PER_DAY', 5),
-  minVaultSol: num('MIN_VAULT_SOL', 0.02),
+  minVaultSol: num('MIN_VAULT_SOL', 0.005),
   cluster: process.env.CLUSTER ?? 'devnet',
   /** SPL mint players stake. Real ETCHY on mainnet: GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH */
   stakeMint: process.env.STAKE_MINT ?? '',
