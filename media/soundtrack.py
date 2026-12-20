@@ -167,7 +167,7 @@ for k in range(10):
 mix = np.stack([L, R], axis=1)
 mix = hp(mix.T, 25).T
 fade = int(1.5 * SR); mix[-fade:] *= np.linspace(1, 0, fade)[:, None]
-mix = np.tanh(mix * 1.4) / np.tanh(1.4)
-mix /= np.max(np.abs(mix)) / 0.89
+mix = np.tanh(mix * 0.9) / np.tanh(0.9)
+mix /= np.max(np.abs(mix)) / 0.85
 wavfile.write('soundtrack.wav', SR, (mix * 32767).astype(np.int16))
 print('peak ok, seconds:', len(mix) / SR)

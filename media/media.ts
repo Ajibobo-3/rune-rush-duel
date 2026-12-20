@@ -84,10 +84,13 @@ function goldFill(y0: number, y1: number) {
 function slam(text: string, t: number, t0: number, t1: number, y: number, size: number, opts: { gold?: boolean; color?: string; font?: string; out?: boolean } = {}) {
   if (t < t0 || t > t1 + 0.35) return;
   const inP = ease((t - t0) / 0.28), outP = opts.out === false ? 0 : clamp((t - t1) / 0.3);
-  const sc = 1.6 - 0.6 * easeBack((t - t0) / 0.32) + outP * 0.15;
-  ctx.save(); ctx.translate(W / 2, y); ctx.scale(sc, sc);
+  ctx.save();
+  ctx.font = `${opts.font ?? '900'} ${size}px ${DISPLAY}, sans-serif`;
+  const fit = Math.min(1, (W * 0.86) / ctx.measureText(text).width);
+  const sc = (1.3 - 0.3 * easeBack((t - t0) / 0.32) + outP * 0.08) * fit;
+  ctx.translate(W / 2, y); ctx.scale(sc, sc);
   ctx.globalAlpha = inP * (1 - outP);
-  ctx.font = `${opts.font ?? '900'} ${size}px ${DISPLAY}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.shadowColor = opts.gold ? 'rgba(247,147,26,.7)' : 'rgba(0,0,0,.6)'; ctx.shadowBlur = size * 0.35;
   ctx.fillStyle = opts.gold ? goldFill(-size / 2, size / 2) : (opts.color ?? INK);
   ctx.fillText(text, 0, 0);
@@ -100,8 +103,10 @@ function small(text: string, x: number, y: number, size: number, color = '#a39cb
 
 function flash(t: number, at: number, dur = 0.9, color = '255,240,210') {
   const f = t - at; if (f < 0 || f > dur) return;
-  const a = (1 - f / dur) ** 2;
-  ctx.fillStyle = `rgba(${color},${a * 0.85})`; ctx.fillRect(0, 0, W, H);
+  const a = (1 - f / dur) ** 3;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = `rgba(${color},${a * 0.45})`; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
 }
 function shockwave(t: number, at: number, cx: number, cy: number) {
   const f = t - at; if (f < 0 || f > 1.4) return;
@@ -163,18 +168,23 @@ let game: GameState | null = null;
 let lastTick = -1;
 const fx: { x: number; y: number; text: string; c: string; born: number }[] = [];
 function bot(s: GameState): Move | undefined {
-  const near = s.entities.filter((e) => e.y > 520 && e.y < PLAYER_Y);
-  const val = (l: number) => near.reduce((v, e) => v + (e.lane !== l ? 0 : e.kind === 'block' ? -12 : e.kind === 'gem' ? 4 : 1.2), 0);
+  const v = speedAt(s.tick);
+  const near = s.entities.filter((e) => e.y < PLAYER_Y + 5 && (PLAYER_Y - e.y) / v < 40);
+  const val = (l: number) => near.reduce((acc, e) => {
+    if (e.lane !== l) return acc;
+    const eta = (PLAYER_Y - e.y) / v;
+    return acc + (e.kind === 'block' ? (eta < 12 ? -100 : -20) : e.kind === 'gem' ? 6 : 2) / (1 + eta / 20);
+  }, 0);
   let best = s.lane, bv = val(s.lane);
   for (const l of [s.lane - 1, s.lane + 1]) if (l >= 0 && l < LANES && val(l) > bv) { bv = val(l); best = l; }
   return best < s.lane ? 'L' : best > s.lane ? 'R' : undefined;
 }
 let lastMove = -10;
 function advanceGame(targetTick: number) {
-  if (!game) { game = createGame('rune-rush-launch-07'); lastTick = 0; }
+  if (!game) { game = createGame('launch-254'); lastTick = 0; }
   while (game.tick < targetTick && !game.done) {
     let m: Move | undefined;
-    if (game.tick - lastMove >= 6) { m = bot(game); if (m) lastMove = game.tick; }
+    if (game.tick - lastMove >= 4) { m = bot(game); if (m) lastMove = game.tick; }
     step(game, m);
     for (const ev of game.events) fx.push({ x: ev.lane, y: 0, text: ev.type === 'hit' ? 'HIT' : `+${ev.points}`, c: ev.type === 'gem' ? '#c9a8ff' : ev.type === 'hit' ? RED : GOLD, born: game.tick });
   }
@@ -251,7 +261,7 @@ function videoFrame(t: number) {
     slam('FAST', t, 1.5, 2.35, cy - 40, W * 0.2, { gold: true });
     slam('ENOUGH?', t, 2.5, 3.2, cy - 40, W * 0.13);
     sigil(t, 2.6, 3.6, cx, cy);
-    flash(t, 4.0, 1.0);
+    flash(t, 4.0, 0.45);
     shockwave(t, 4.0, cx, cy);
   }
   // ---- 4-8: coin reveal + title
@@ -263,7 +273,7 @@ function videoFrame(t: number) {
     runeRing(cx, cy - H * 0.1, W, t, 0.8 * a * (1 - out));
     coin(cx, cy - H * 0.1 - Math.sin(t * 1.6) * 8, W * 0.13 * (0.4 + 0.6 * easeBack((t - 4.0) / 0.7)) * (1 - out), (t - 4) * 2.2);
     shards(t, 4.0, cx, cy - H * 0.1);
-    flash(t, 4.0, 1.0);
+    flash(t, 4.0, 0.45);
     // title letters
     const title = 'RUNE RUSH';
     ctx.save(); ctx.font = `900 ${W * 0.12}px ${DISPLAY}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -296,7 +306,7 @@ function videoFrame(t: number) {
     ctx.restore();
     slam('STAKE ETCHY', t, 8.0, 10.9, H * 0.2, W * 0.095, { gold: true });
     if (t > 9.1) slam('WINNER TAKES THE POT', t, 9.2, 10.9, H * 0.8, W * 0.055);
-    flash(t, 9.0, 0.5, '255,220,160');
+    flash(t, 9.0, 0.35, '255,220,160');
   }
   // ---- 11-21: gameplay with captions
   if (win(t, 11.0, 21.4)) {
@@ -310,9 +320,11 @@ function videoFrame(t: number) {
       if (t < at || t > at + 1.9) continue;
       const p = ease((t - at) / 0.25), o = clamp((t - at - 1.6) / 0.3);
       ctx.save(); ctx.globalAlpha = a * p * (1 - o);
-      const size = W * 0.058; ctx.font = `900 ${size}px ${DISPLAY}`;
+      let size = W * 0.058; ctx.font = `900 ${size}px ${DISPLAY}`;
+      const raw = ctx.measureText(txt).width;
+      if (raw + size > W * 0.9) { size *= (W * 0.9) / (raw + size); ctx.font = `900 ${size}px ${DISPLAY}`; }
       const tw = ctx.measureText(txt).width + size;
-      const y = H * 0.83, x = cx + (1 - p) * -60;
+      const y = H * 0.83, x = cx + (1 - p) * -30;
       ctx.fillStyle = 'rgba(7,6,10,.78)'; ctx.beginPath(); ctx.roundRect(x - tw / 2, y - size * 0.85, tw, size * 1.7, size * 0.3); ctx.fill();
       ctx.fillStyle = col ?? INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 2);
       ctx.restore();
@@ -348,7 +360,7 @@ function videoFrame(t: number) {
         coin(x0, y, W * 0.028, t * 6 + ph0, 0.4);
       }
       slam('TAKE THE POT', t, 24.0, 25.0, H * 0.82, W * 0.1, { gold: true });
-      flash(t, 24.0, 0.6, '255,225,170');
+      flash(t, 24.0, 0.4, '255,225,170');
       shockwave(t, 24.0, W * 0.27, H * 0.48);
     } else {
       small('SAME COURSE · HIDDEN SCORES', cx, H * 0.82, W * 0.03, '#a39cb3', ease((t - 21.5) / 0.4) * a, `700 ${W * 0.03}px ${BODY}`);
