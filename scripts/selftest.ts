@@ -20,10 +20,10 @@ let v = await chain.verifyDeposit(sig, w, 250n * unit, memo);
 for (let i = 0; !v.ok && (v as any).retryable && i < 10; i++) { await new Promise((r) => setTimeout(r, 1500)); v = await chain.verifyDeposit(sig, w, 250n * unit, memo); }
 if (!v.ok) throw new Error('verifyDeposit failed: ' + (v as any).reason); step('deposit verified (right token, amount, signer, memo)');
 const bad = await chain.verifyDeposit(sig, w, 251n * unit, memo); if (bad.ok) throw new Error('wrong amount accepted'); step('wrong amount correctly rejected');
-const p = await chain.preparePayout(w, 475n * unit); await chain.broadcast(p.rawTx);
+const p = await chain.preparePayout(w, 237n * unit); await chain.broadcast(p.rawTx);
 let st = 'pending'; for (let i = 0; i < 20 && st === 'pending'; i++) { await new Promise((r) => setTimeout(r, 1500)); st = await chain.checkSignature(p.signature, p.lastValidBlockHeight); }
-if (st !== 'confirmed') throw new Error('payout ' + st); step('payout of 475 confirmed');
-const fin = await chain.tokenBalance(w); console.log('  final balance', fin / unit, '(expected 1225)');
-if (fin !== 1225n * unit) throw new Error('unexpected final balance');
+if (st !== 'confirmed') throw new Error('payout ' + st); step('payout of 237 confirmed');
+const fin = await chain.tokenBalance(w); console.log('  final balance', fin / unit, '(expected 987)');
+if (fin !== 987n * unit) throw new Error('unexpected final balance');
 const back = await chain.custodialTransfer(user, chain.vaultOwner, fin); step(`returned test tokens to vault (${back.slice(0, 10)}…)`);
 console.log('SELFTEST PASSED');
