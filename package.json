@@ -17,7 +17,6 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "setup:devnet": "tsx scripts/setup-devnet.ts",
     "mint:test": "tsx scripts/setup-devnet.ts"
-    
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.15",

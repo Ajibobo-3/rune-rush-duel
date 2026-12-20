@@ -23,6 +23,37 @@ function botMove(s: GameState): Move | undefined {
   return best < s.lane ? 'L' : best > s.lane ? 'R' : undefined;
 }
 
+export function drawSprite(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, kind: string, t: number) {
+  if (kind === 'block') {
+    const bw = size * 1.5, bh = size * 1.9;
+    const g = ctx.createLinearGradient(x, y - bh, x, y);
+    g.addColorStop(0, '#2a1830'); g.addColorStop(1, '#0d0712');
+    ctx.fillStyle = g; ctx.shadowColor = 'rgba(255,77,109,.9)'; ctx.shadowBlur = size * 0.6;
+    ctx.beginPath(); ctx.roundRect(x - bw / 2, y - bh, bw, bh, size * 0.15); ctx.fill();
+    ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,77,109,.85)'; ctx.lineWidth = Math.max(1, size * 0.06); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,77,109,.9)'; ctx.font = `${size * 0.9}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('ᛉ', x, y - bh / 2);
+  } else if (kind === 'gem') {
+    const r = size * 0.7, sp = t * 4;
+    ctx.save(); ctx.translate(x, y - r); ctx.scale(Math.cos(sp) * 0.4 + 0.8, 1);
+    ctx.shadowColor = '#b48cff'; ctx.shadowBlur = size;
+    ctx.fillStyle = '#c9a8ff';
+    ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.8, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.8, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.3, 0); ctx.lineTo(0, r * 0.2); ctx.closePath(); ctx.fill();
+    ctx.restore(); ctx.shadowBlur = 0;
+  } else {
+    const r = size * 0.55, sp = Math.cos(t * 3 + x);
+    ctx.save(); ctx.translate(x, y - r * 1.1); ctx.scale(Math.abs(sp) * 0.7 + 0.3, 1);
+    ctx.shadowColor = '#f7931a'; ctx.shadowBlur = size * 0.8;
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 0, 0, 0, r);
+    g.addColorStop(0, '#fff0b8'); g.addColorStop(0.5, '#f7b33b'); g.addColorStop(1, '#b85f00');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(70,30,0,.8)'; ctx.font = `900 ${r * 1.2}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('ᚱ', 0, r * 0.05); ctx.restore();
+  }
+}
+
+
 export function runGame(o: RunOptions) {
   const { canvas } = o;
   const ctx = canvas.getContext('2d')!;
@@ -87,36 +118,6 @@ export function runGame(o: RunOptions) {
     }
   }
 
-  function drawGlyph(x: number, y: number, size: number, kind: string, t: number) {
-    if (kind === 'block') {
-      const bw = size * 1.5, bh = size * 1.9;
-      const g = ctx.createLinearGradient(x, y - bh, x, y);
-      g.addColorStop(0, '#2a1830'); g.addColorStop(1, '#0d0712');
-      ctx.fillStyle = g; ctx.shadowColor = 'rgba(255,77,109,.9)'; ctx.shadowBlur = size * 0.6;
-      ctx.beginPath(); ctx.roundRect(x - bw / 2, y - bh, bw, bh, size * 0.15); ctx.fill();
-      ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,77,109,.85)'; ctx.lineWidth = Math.max(1, size * 0.06); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,77,109,.9)'; ctx.font = `${size * 0.9}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('ᛉ', x, y - bh / 2);
-    } else if (kind === 'gem') {
-      const r = size * 0.7, sp = t * 4;
-      ctx.save(); ctx.translate(x, y - r); ctx.scale(Math.cos(sp) * 0.4 + 0.8, 1);
-      ctx.shadowColor = '#b48cff'; ctx.shadowBlur = size;
-      ctx.fillStyle = '#c9a8ff';
-      ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.8, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.8, 0); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.3, 0); ctx.lineTo(0, r * 0.2); ctx.closePath(); ctx.fill();
-      ctx.restore(); ctx.shadowBlur = 0;
-    } else {
-      const r = size * 0.55, sp = Math.cos(t * 3 + x);
-      ctx.save(); ctx.translate(x, y - r * 1.1); ctx.scale(Math.abs(sp) * 0.7 + 0.3, 1);
-      ctx.shadowColor = '#f7931a'; ctx.shadowBlur = size * 0.8;
-      const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 0, 0, 0, r);
-      g.addColorStop(0, '#fff0b8'); g.addColorStop(0.5, '#f7b33b'); g.addColorStop(1, '#b85f00');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(70,30,0,.8)'; ctx.font = `900 ${r * 1.2}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('ᚱ', 0, r * 0.05); ctx.restore();
-    }
-  }
-
   function render(alpha: number, ms: number) {
     const t = ms / 1000;
     ctx.save();
@@ -160,7 +161,7 @@ export function runGame(o: RunOptions) {
       if (y < 0) continue;
       const d = proj(y);
       ctx.globalAlpha = Math.min(1, d * 4);
-      drawGlyph(laneX(e.lane, d), scrY(d), 10 + d * w * 0.09, e.kind, t);
+      drawSprite(ctx, laneX(e.lane, d), scrY(d), 10 + d * w * 0.09, e.kind, t);
       ctx.globalAlpha = 1;
     }
     // player

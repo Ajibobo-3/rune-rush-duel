@@ -63,6 +63,7 @@ export function createApp(db: DatabaseSync, svc: Service, chainMode: 'mock' | 's
     res.json({ ...svc.config(), symbol: extra.tokenSymbol, cluster: extra.cluster, rpcUrl: extra.rpcUrl });
   });
   app.get('/api/stats', (_req, res) => res.json(svc.stats()));
+  app.get('/api/leaderboard', (_req, res) => res.json(svc.leaderboard()));
 
   app.post('/api/auth/nonce', (req, res) => {
     const { wallet } = req.body ?? {};

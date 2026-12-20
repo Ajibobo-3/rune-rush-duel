@@ -105,3 +105,17 @@ test('abandoned run scores 0; reservation frees after timeout; late deposit is r
   const amounts = env.chain.sent.map((s) => s.amount).sort();
   assert.deepEqual(amounts, [200n * 10n ** 6n, 380n * 10n ** 6n].sort());
 });
+
+test('leaderboard ranks winners by amount won', async () => {
+  const env = setup();
+  const m = env.svc.create(A, 1000);
+  await env.svc.confirmDeposit(m.id, A, 'mock:sig-lb-a-0000');
+  await play(env, m.id, A, []);
+  env.svc.join(m.id, B);
+  await env.svc.confirmDeposit(m.id, B, 'mock:sig-lb-b-0000');
+  env.svc.startRun(m.id, B); env.advance(2 * 60_000); env.svc.sweep(); // B abandons -> A wins
+  const lb = env.svc.leaderboard();
+  assert.equal(lb.players[0].wallet, A);
+  assert.equal(lb.players[0].wonUi, '1900');
+  assert.equal(lb.players[0].wins, 1);
+});

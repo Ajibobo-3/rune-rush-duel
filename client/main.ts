@@ -2,7 +2,8 @@ import './styles.css';
 import { api, session, ApiError, type Config, type Match, type Stats } from './api.js';
 import { signIn, sendStake } from './wallet.js';
 import { startHero } from './hero.js';
-import { runGame } from './gameview.js';
+import { runGame, drawSprite } from './gameview.js';
+import { playIntro } from './intro.js';
 
 const app = document.getElementById('app')!;
 const walletBtn = document.getElementById('wallet-btn') as HTMLButtonElement;
@@ -120,6 +121,23 @@ async function home() {
     </div>
   </section>
 
+  <section class="section">
+    <h2 class="reveal">Know your <span class="gold-text">runes.</span></h2>
+    <p class="sub reveal">Three things fall toward you. Read them fast.</p>
+    <div class="anatomy">
+      ${SPRITES.map((x) => `<div class="sprite-card reveal"><canvas data-sprite="${x.kind}"></canvas><h3>${x.name}</h3><div class="pts" style="color:${x.color}">${x.pts}</div><p>${x.text}</p></div>`).join('')}
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="reveal">Explore the arena.</h2>
+    <div class="explore">
+      <a class="xcard reveal" href="#/leaderboard"><canvas data-fx="podium"></canvas><h3>Leaderboard</h3><p>The top winners by ${esc(sym())} won, plus the highest score on record.</p><span class="go">See the rankings →</span></a>
+      <a class="xcard reveal" href="#/rules"><canvas data-fx="sigil"></canvas><h3>Rules &amp; fair play</h3><p>Scoring, payouts, refunds and how every run is checked.</p><span class="go">Read the rules →</span></a>
+      <a class="xcard reveal" href="#/practice"><canvas data-fx="lanes"></canvas><h3>Practice</h3><p>A free 45-second run with no wallet needed. Learn the course before you stake.</p><span class="go">Start a run →</span></a>
+    </div>
+  </section>
+
   <section class="cta-band reveal">
     <h2>The arena is <span class="gold-text">open.</span></h2>
     <p>Warm up for free, then put your ${esc(sym())} where your reflexes are.</p>
@@ -128,6 +146,7 @@ async function home() {
   ${footer()}`;
 
   cleanup.push(startHero(document.getElementById('hero-canvas') as HTMLCanvasElement));
+  cleanup.push(animateSprites(), animateCards());
   const demo = runGame({ canvas: document.getElementById('demo-canvas') as HTMLCanvasElement, seed: 'demo', autopilot: true });
   cleanup.push(() => demo.stop());
 
@@ -167,9 +186,11 @@ function countUp(el: HTMLElement, target: string, withSym: boolean) {
 }
 
 function footer() {
-  return `<footer>
+  return `<footer class="big">
     <div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">ᚱ</span><span>RUNE<b>RUSH</b></span></div>
     Skill duels for the Etchy community. Not affiliated with or endorsed by Etchy unless stated.${cfg ? `<br><span class="addr">Stake token: ${esc(cfg.mint)}</span>` : ''}</div>
+    <div class="col"><h4>Play</h4><a href="#/arena">Arena</a><a href="#/practice">Practice</a><a href="#/me">My duels</a></div>
+    <div class="col"><h4>Learn</h4><a href="#/rules">Rules &amp; fair play</a><a href="#/leaderboard">Leaderboard</a><a href="#/welcome">Replay intro</a></div>
     <div><b style="color:var(--muted)">Play responsibly.</b> 18+ only. Staking can lose you money; only stake what you can afford to lose. Wagering on games of skill is restricted in some regions, and it's your responsibility to check your local laws.</div>
   </footer>`;
 }
@@ -366,6 +387,162 @@ async function mine() {
   document.getElementById('pays')!.innerHTML = ps.length ? `<table class="table"><tr><th>Amount</th><th>Reason</th><th>Status</th><th>Tx</th></tr>${ps.map((p) => `<tr><td>${esc(fmt(p.amountUi))} ${esc(sym())}</td><td>${esc(p.reason.replace('_', ' '))}</td><td>${esc(p.status)}</td><td>${p.signature && cfg?.mode === 'solana' ? `<a class="addr" target="_blank" rel="noopener" href="${explorer(p.signature)}">${esc(short(p.signature))} ↗</a>` : '—'}</td></tr>`).join('')}</table>` : `<div class="empty">No payouts yet.</div>`;
 }
 
+
+// --------------------------------------------------------------- SHARED VISUALS
+const SPRITES = [
+  { kind: 'rune', name: 'Gold rune', pts: '+10 × combo', color: 'var(--gold)', text: 'Your bread and butter. Every 5 in a row raises your multiplier, up to x5.' },
+  { kind: 'gem', name: 'Void gem', pts: '+50 × combo', color: '#c9a8ff', text: 'Rare. Worth five runes, and the combo multiplier still applies.' },
+  { kind: 'block', name: 'Obsidian monolith', pts: '−1 life', color: 'var(--red)', text: 'Dodge it. A hit costs a life and resets your combo. Three hits ends the run.' },
+];
+
+function fitCanvas(c: HTMLCanvasElement) {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
+  const ctx = c.getContext('2d')!; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+function animateSprites(): () => void {
+  const cs = [...document.querySelectorAll<HTMLCanvasElement>('canvas[data-sprite]')];
+  const ctxs = cs.map(fitCanvas);
+  let raf = 0;
+  const loop = (ms: number) => {
+    const t = ms / 1000;
+    cs.forEach((c, i) => {
+      const ctx = ctxs[i], w = c.clientWidth, h = c.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+      const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(247,147,26,.18)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      const k = c.dataset.sprite!; drawSprite(ctx, w / 2, h * (k === 'block' ? 0.86 : 0.72) + Math.sin(t * 2 + i) * 6, w * (k === 'block' ? 0.34 : 0.42), k, t);
+    });
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  return () => cancelAnimationFrame(raf);
+}
+
+/** Small ambient animations behind the Explore cards. */
+function animateCards(): () => void {
+  const cs = [...document.querySelectorAll<HTMLCanvasElement>('canvas[data-fx]')];
+  const ctxs = cs.map(fitCanvas);
+  let raf = 0;
+  const loop = (ms: number) => {
+    const t = ms / 1000;
+    cs.forEach((c, i) => {
+      const ctx = ctxs[i], w = c.clientWidth, h = c.clientHeight, fx = c.dataset.fx;
+      ctx.fillStyle = '#0c0a13'; ctx.fillRect(0, 0, w, h);
+      if (fx === 'podium') {
+        [[0.2, 0.45, '#9b6bff'], [0.5, 0.65, '#f7b33b'], [0.8, 0.35, '#2ef2c9']].forEach(([x, ht, col], k) => {
+          const bh = (ht as number) * h * (0.85 + 0.15 * Math.sin(t * 1.5 + k));
+          const g = ctx.createLinearGradient(0, h - bh, 0, h); g.addColorStop(0, col as string); g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g; ctx.globalAlpha = 0.55; ctx.fillRect((x as number) * w - w * 0.1, h - bh, w * 0.2, bh); ctx.globalAlpha = 1;
+          ctx.fillStyle = col as string; ctx.font = `900 ${w * 0.09}px Unbounded, sans-serif`; ctx.textAlign = 'center';
+          ctx.fillText(String([2, 1, 3][k]), (x as number) * w, h - bh - 12);
+        });
+      } else if (fx === 'sigil') {
+        const cx = w / 2, cy = h * 0.4, r = Math.min(w, h) * 0.3;
+        ctx.strokeStyle = 'rgba(247,179,59,.55)'; ctx.lineWidth = 1.2; ctx.shadowColor = '#f7931a'; ctx.shadowBlur = 14;
+        ctx.beginPath(); ctx.arc(cx, cy, r * 1.1, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        for (let k = 0; k <= 7; k++) { const a = (k * 3 / 7) * Math.PI * 2 + t * 0.3; const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.stroke(); ctx.shadowBlur = 0;
+        ctx.fillStyle = '#f7b33b'; ctx.font = `${r * 0.6}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ᛟ', cx, cy);
+      } else {
+        const hz = h * 0.15;
+        for (const l of [-1.5, -0.5, 0.5, 1.5]) { ctx.strokeStyle = Math.abs(l) > 1 ? 'rgba(247,179,59,.6)' : 'rgba(155,107,255,.3)'; ctx.beginPath(); ctx.moveTo(w / 2 + l * 8, hz); ctx.lineTo(w / 2 + l * w * 0.3, h); ctx.stroke(); }
+        for (let k = 0; k < 6; k++) {
+          const z = ((t * 0.5 + k / 6) % 1), y = hz + (h - hz) * z * z, lane = (k * 7) % 3 - 1;
+          drawSprite(ctx, w / 2 + lane * w * 0.2 * (0.1 + z * z), y, 6 + z * z * w * 0.12, k % 3 === 0 ? 'block' : 'rune', t);
+        }
+      }
+    });
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  return () => cancelAnimationFrame(raf);
+}
+
+// --------------------------------------------------------------- LEADERBOARD
+async function leaderboard() {
+  app.innerHTML = `<div class="page">
+    <div class="page-head"><div><span class="eyebrow"><i></i> Hall of winners</span><h1 style="margin-top:16px">Leaderboard</h1></div>
+    <div class="stat" style="border:1px solid var(--line);border-radius:18px"><div class="k">Highest score on record</div><div class="v" id="best">—</div></div></div>
+    <div class="podium" id="podium"></div>
+    <div id="lb-table"></div>
+  </div>${footer()}`;
+  const podium = document.getElementById('podium')!, table = document.getElementById('lb-table')!;
+  const pod = (p: { wallet: string; wonUi: string; wins: number } | undefined, rank: number) =>
+    p ? `<div class="pod p${rank}"><div class="rank">${rank}</div><div class="addr" style="margin-top:12px">${esc(short(p.wallet))}</div><div class="amt">${esc(fmt(p.wonUi))} <small class="addr">${esc(sym())}</small></div><div class="addr">${p.wins} win${p.wins === 1 ? '' : 's'}</div></div>`
+      : `<div class="pod p${rank} empty-pod"><div class="rank">${rank}</div><div class="addr" style="margin-top:12px">Unclaimed</div><div class="amt">—</div></div>`;
+  try {
+    const lb = await api<{ bestScore: number; players: { wallet: string; wins: number; played: number; wonUi: string }[] }>('/api/leaderboard');
+    document.getElementById('best')!.textContent = lb.bestScore ? String(lb.bestScore) : '—';
+    const [a, b, c] = lb.players;
+    podium.innerHTML = pod(b, 2) + pod(a, 1) + pod(c, 3);
+    table.innerHTML = lb.players.length
+      ? `<table class="table"><tr><th>#</th><th>Player</th><th>Wins</th><th>Win rate</th><th>Total won</th></tr>${lb.players.map((p, i) => `<tr${p.wallet === session.wallet ? ' style="background:rgba(247,179,59,.06)"' : ''}><td>${i + 1}</td><td class="addr">${esc(short(p.wallet))}</td><td>${p.wins}</td><td>${Math.round((p.wins / Math.max(1, p.played)) * 100)}%</td><td><b>${esc(fmt(p.wonUi))}</b> ${esc(sym())}</td></tr>`).join('')}</table>`
+      : `<div class="empty"><h3>No winners yet</h3>The first player to win a duel takes the top spot. <a href="#/arena" style="color:var(--gold)">Open a challenge →</a></div>`;
+  } catch {
+    podium.innerHTML = pod(undefined, 2) + pod(undefined, 1) + pod(undefined, 3);
+    table.innerHTML = `<div class="empty"><h3>Rankings go live with the game server</h3>Every settled duel will show up here automatically. Meanwhile, <a href="#/practice" style="color:var(--gold)">sharpen up in practice →</a></div>`;
+  }
+}
+
+// --------------------------------------------------------------- RULES
+function rules() {
+  const fee = (cfg?.feeBps ?? 500) / 100;
+  const secs: [string, string, string][] = [
+    ['duel', 'How a duel works', `<ul>
+      <li>A challenger opens a duel with a stake, plays one 45-second run, and the score is locked and hidden.</li>
+      <li>An opponent accepts by staking the same amount, then plays the exact same course (same seed).</li>
+      <li>Higher score wins both stakes minus a ${fee}% fee. Payment goes straight to the winner's wallet on-chain.</li></ul>`],
+    ['scoring', 'Scoring', `<ul>
+      <li>Gold rune: 10 points × your combo multiplier. Void gem: 50 × multiplier.</li>
+      <li>Your multiplier rises by 1 for every 5 pickups in a row, up to x5.</li>
+      <li>Hitting a monolith costs one of your 3 lives and resets the combo. You get 1 second of protection after a hit.</li>
+      <li>You also earn 1 point for every half second you survive. Losing all 3 lives ends the run early.</li></ul>`],
+    ['payouts', 'Payouts', `<p>Drag to see what a duel pays.</p>
+      <div class="calc"><div class="row"><span>Stake each</span><b id="c-stake">1,000 ${esc(sym())}</b></div>
+      <input type="range" id="c-range" min="100" max="50000" step="100" value="1000">
+      <div class="bar"><i id="c-win" style="background:linear-gradient(90deg,var(--gold),var(--btc))"></i><i id="c-fee" style="background:var(--violet)"></i></div>
+      <div class="row"><span>Winner receives</span><b id="c-prize"></b></div><div class="row"><span>Fee (${fee}%)</span><b id="c-feev"></b></div></div>`],
+    ['refunds', 'Ties & refunds', `<ul>
+      <li>Tie: both players get their full stake back with no fee.</li>
+      <li>Nobody accepts your challenge within 24 hours: full refund.</li>
+      <li>You can cancel and get a refund before you start your run. Once you've played, the challenge stays open until it's answered or expires.</li>
+      <li>If a stake arrives after someone else took the slot, it's refunded automatically.</li></ul>`],
+    ['fair', 'Fair play', `<ul>
+      <li>Your browser records only your lane changes. The server replays them on the same seed and computes the official score, so a fake score can't be submitted.</li>
+      <li>Each player gets exactly one run per duel. Closing the tab mid-run scores 0.</li>
+      <li>A run can't be submitted faster than it takes to play it.</li>
+      <li>Every stake is checked on-chain (the right token, the exact amount, signed by you), and a transaction can never be reused.</li></ul>`],
+    ['faq', 'FAQ', `<div class="faq">
+      <details><summary>Do I need ETCHY to practice?</summary><p>No. Practice is free and needs no wallet.</p></details>
+      <details><summary>Which wallets work?</summary><p>Phantom, Solflare and Backpack on Solana.</p></details>
+      <details><summary>Can I see my opponent's score before I play?</summary><p>No. Scores stay hidden until the duel settles, so neither player knows the target.</p></details>
+      <details><summary>Where do my winnings go?</summary><p>Straight to the wallet you played with, usually within seconds. You can see each payout transaction under My duels.</p></details>
+      <details><summary>Is this gambling?</summary><p>It's a game of skill with real stakes, and it's restricted in some places. You must be 18+ and it must be legal where you live.</p></details></div>`],
+    ['responsible', 'Play responsibly', `<p>Only stake what you can afford to lose. Set yourself a limit and take breaks. If staking stops being fun, stop playing.</p>`],
+  ];
+  app.innerHTML = `<div class="page"><span class="eyebrow"><i></i> The rulebook</span><h1 style="margin-top:16px;font-family:var(--display);font-weight:900;font-size:clamp(34px,5vw,64px);letter-spacing:-.03em">Rules &amp; fair play</h1>
+    <div class="anatomy">${SPRITES.map((x) => `<div class="sprite-card"><canvas data-sprite="${x.kind}"></canvas><h3>${x.name}</h3><div class="pts" style="color:${x.color}">${x.pts}</div></div>`).join('')}</div>
+    <div class="rules-grid"><nav class="toc">${secs.map(([id, t]) => `<a href="#/rules" data-to="${id}">${t}</a>`).join('')}</nav>
+    <div>${secs.map(([id, t, body]) => `<section class="rule-sec" id="r-${id}"><h2>${t}</h2>${body}</section>`).join('')}</div></div></div>${footer()}`;
+  cleanup.push(animateSprites());
+  document.querySelectorAll<HTMLAnchorElement>('.toc a').forEach((a) => (a.onclick = (e) => { e.preventDefault(); document.getElementById('r-' + a.dataset.to)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  const range = document.getElementById('c-range') as HTMLInputElement;
+  const upd = () => {
+    const st = Number(range.value), pot = st * 2, f = pot * fee / 100;
+    document.getElementById('c-stake')!.textContent = `${fmt(st)} ${sym()}`;
+    document.getElementById('c-prize')!.textContent = `${fmt(pot - f)} ${sym()}`;
+    document.getElementById('c-feev')!.textContent = `${fmt(f)} ${sym()}`;
+    (document.getElementById('c-win') as HTMLElement).style.width = `${100 - fee}%`;
+    (document.getElementById('c-fee') as HTMLElement).style.width = `${fee}%`;
+  };
+  range.oninput = upd; upd();
+}
+
 // --------------------------------------------------------------- ROUTER
 async function route() {
   cleanup.forEach((f) => f()); cleanup = [];
@@ -379,6 +556,9 @@ async function route() {
     else if (page === 'duel' && id) await duel(id);
     else if (page === 'practice') practice();
     else if (page === 'me') await mine();
+    else if (page === 'leaderboard') await leaderboard();
+    else if (page === 'rules') rules();
+    else if (page === 'welcome') { await home(); playIntro(() => { location.hash = '#/'; }); }
     else { await home(); if (page === 'how') document.getElementById('how')?.scrollIntoView({ behavior: 'smooth' }); }
   } catch (e) { toast(errMsg(e), true); }
 }
@@ -390,6 +570,10 @@ async function boot() {
   } catch { cfg = null; document.getElementById('net-badge')!.textContent = 'preview'; }
   renderWallet();
   window.addEventListener('hashchange', route);
+  let seen = false;
+  try { seen = sessionStorage.getItem('rr_intro') === '1'; } catch {}
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!seen && !reduce && !location.hash.startsWith('#/duel') && !location.hash.startsWith('#/welcome')) playIntro(() => {});
   route();
 }
 boot();

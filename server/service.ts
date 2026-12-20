@@ -125,6 +125,18 @@ export function createService(db: DatabaseSync, chain: Chain, o: ServiceOptions)
       };
     },
 
+    leaderboard() {
+      const rows = db.prepare(`SELECT winner AS wallet, COUNT(*) AS wins, SUM(CAST(prize AS INTEGER)) AS won, MAX(MAX(COALESCE(creator_score,0)), MAX(COALESCE(opponent_score,0))) AS best
+        FROM matches WHERE state = 'settled' AND winner IS NOT NULL GROUP BY winner ORDER BY won DESC LIMIT 50`).all() as { wallet: string; wins: number; won: number; best: number }[];
+      const played = db.prepare(`SELECT w, COUNT(*) AS n FROM (SELECT creator AS w FROM matches WHERE state='settled' UNION ALL SELECT opponent AS w FROM matches WHERE state='settled') GROUP BY w`).all() as { w: string; n: number }[];
+      const pm = new Map(played.map((p) => [p.w, p.n]));
+      const top = db.prepare(`SELECT MAX(s) AS best FROM (SELECT creator_score AS s FROM matches WHERE state='settled' UNION ALL SELECT opponent_score FROM matches WHERE state='settled')`).get() as { best: number | null };
+      return {
+        bestScore: top.best ?? 0,
+        players: rows.map((r) => ({ wallet: r.wallet, wins: r.wins, played: pm.get(r.wallet) ?? r.wins, wonUi: toUi(BigInt(r.won)) })),
+      };
+    },
+
     create(wallet: string, stakeUi: number) {
       if (!Number.isFinite(stakeUi) || stakeUi < o.minStake || stakeUi > o.maxStake) {
         throw new HttpError(400, `Stake must be between ${o.minStake} and ${o.maxStake}`);
