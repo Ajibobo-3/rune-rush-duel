@@ -139,7 +139,7 @@ async function openAccount() {
     </div>
     <form id="wf" class="eform" style="display:none">
       <input id="wto" placeholder="Send to (Solana address)" required>
-      <input id="wam" type="number" step="any" min="0" placeholder="Amount" required>
+      <input id="wam" type="number" step="any" min="${cfg?.minWithdraw ?? 0}" placeholder="Amount (min ${esc(fmt(cfg?.minWithdraw ?? 0))})" required>
       <input id="wpw" type="password" autocomplete="current-password" placeholder="Your password" required>
       <button class="btn btn-gold" style="width:100%">Withdraw</button>
     </form>`;

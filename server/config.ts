@@ -12,6 +12,11 @@ export const config = {
   port: num('PORT', 8787),
   chainMode: (process.env.CHAIN_MODE ?? 'mock') as 'mock' | 'solana',
   rpcUrl: process.env.RPC_URL ?? 'https://api.devnet.solana.com',
+  /** RPC URL given to browsers. Keep paid RPC keys out of it. */
+  publicRpcUrl: process.env.PUBLIC_RPC_URL ?? '',
+  minWithdraw: num('MIN_WITHDRAW', 500),
+  maxWithdrawsPerDay: num('MAX_WITHDRAWS_PER_DAY', 5),
+  minVaultSol: num('MIN_VAULT_SOL', 0.02),
   cluster: process.env.CLUSTER ?? 'devnet',
   /** SPL mint players stake. Real ETCHY on mainnet: GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH */
   stakeMint: process.env.STAKE_MINT ?? '',
@@ -35,6 +40,7 @@ export const config = {
 
 if (config.feeBps < 0 || config.feeBps > 2000) throw new Error('FEE_BPS must be between 0 and 2000');
 export const isTestNet = config.cluster !== 'mainnet-beta';
-if (config.chainMode === 'solana' && !isTestNet && (!config.stakeMint || !config.vaultSecret)) {
-  throw new Error('On mainnet, CHAIN_MODE=solana needs STAKE_MINT and VAULT_SECRET.');
+if (config.chainMode === 'solana' && !isTestNet) {
+  const missing = [['STAKE_MINT', config.stakeMint], ['VAULT_SECRET', config.vaultSecret], ['WALLET_ENC_KEY', config.walletEncKey]].filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) throw new Error(`Mainnet needs these Railway variables: ${missing.join(', ')}`);
 }

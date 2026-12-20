@@ -28,6 +28,8 @@ export interface Chain {
   /** Move tokens out of a custodial (e-wallet) account. The vault pays the network fee. Returns the confirmed signature. */
   custodialTransfer(from: Keypair, to: string, amount: bigint, memo?: string): Promise<string>;
   tokenBalance(owner: string): Promise<bigint>;
+  /** Vault SOL balance in SOL (pays network fees). */
+  vaultSol(): Promise<number>;
   /** Test networks only: mint test tokens to a wallet. */
   faucet?(owner: string, amount: bigint): Promise<string>;
 }
@@ -52,7 +54,14 @@ export async function createSolanaChain(opts: {
   const decimals = mintInfo.decimals;
   const vaultAta = getAssociatedTokenAddressSync(mint, vault.publicKey, false, programId);
   if (!(await conn.getAccountInfo(vaultAta))) {
-    throw new Error(`Vault token account ${vaultAta.toBase58()} does not exist. Run npm run setup:devnet.`);
+    // First start: create the vault's token account (needs a little SOL in the vault).
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+    const t = new Transaction({ feePayer: vault.publicKey, blockhash, lastValidBlockHeight });
+    t.add(createAssociatedTokenAccountIdempotentInstruction(vault.publicKey, vaultAta, vault.publicKey, mint, programId));
+    t.sign(vault);
+    const sig = await conn.sendRawTransaction(t.serialize());
+    await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
+    console.log(`Created vault token account ${vaultAta.toBase58()}`);
   }
   const priorityFee = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 20_000 });
 
@@ -144,6 +153,8 @@ export async function createSolanaChain(opts: {
       return sig;
     },
 
+    async vaultSol() { return (await conn.getBalance(vault.publicKey, 'confirmed')) / 1e9; },
+
     async tokenBalance(owner) {
       const ata = getAssociatedTokenAddressSync(mint, new PublicKey(owner), true, programId);
       try { const b = await conn.getTokenAccountBalance(ata, 'confirmed'); return BigInt(b.value.amount); } catch { return 0n; }
@@ -214,6 +225,7 @@ export function createMockChain(): Chain & { sent: { to: string; amount: bigint 
       return 'mock:' + randomBytes(16).toString('hex');
     },
     async tokenBalance(owner) { return bal(owner); },
+    async vaultSol() { return 1; },
     async faucet(owner, amount) { balances.set(owner, bal(owner) + amount); return 'mock:faucet'; },
   };
 }

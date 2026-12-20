@@ -66,7 +66,7 @@ export function createApp(db: DatabaseSync, svc: Service, chain: Chain, accounts
   };
 
   app.get('/api/config', (_req, res) => {
-    res.json({ ...svc.config(), symbol: extra.tokenSymbol, cluster: extra.cluster, rpcUrl: extra.rpcUrl, faucet: !!chain.faucet && (chainMode === 'mock' || isTestNet), faucetAmount: config.faucetAmount });
+    res.json({ ...svc.config(), symbol: extra.tokenSymbol, cluster: extra.cluster, rpcUrl: config.publicRpcUrl || (isTestNet ? extra.rpcUrl : 'https://api.mainnet-beta.solana.com'), minWithdraw: config.minWithdraw, faucet: !!chain.faucet && (chainMode === 'mock' || isTestNet), faucetAmount: config.faucetAmount });
   });
 
   // ---- email accounts with a built-in e-wallet
@@ -104,10 +104,15 @@ export function createApp(db: DatabaseSync, svc: Service, chain: Chain, accounts
     if (!isWallet(to)) throw new HttpError(400, 'Enter a valid Solana address');
     const amt = Number(req.body?.amount);
     if (!Number.isFinite(amt) || amt <= 0) throw new HttpError(400, 'Enter an amount');
+    if (amt < config.minWithdraw) throw new HttpError(400, `The minimum withdrawal is ${config.minWithdraw} ${extra.tokenSymbol}`);
+    if (to === chain.vaultOwner || to === w) throw new HttpError(400, 'Choose a different destination address');
+    if (accounts.withdrawalsSince(u.id, Date.now() - 864e5) >= config.maxWithdrawsPerDay) throw new HttpError(429, `You can make up to ${config.maxWithdrawsPerDay} withdrawals a day. Try again tomorrow.`);
+    if ((await chain.vaultSol()) < config.minVaultSol) throw new HttpError(503, 'Withdrawals are paused for a few minutes while network fees are topped up.');
     const base = BigInt(Math.round(amt * 100)) * 10n ** BigInt(chain.decimals) / 100n;
     const bal = await chain.tokenBalance(w);
     if (base > bal) throw new HttpError(400, `You only have ${svc.toUi(bal)} ${extra.tokenSymbol}`);
     const sig = await chain.custodialTransfer(accounts.keypair(u), to, base);
+    accounts.logWithdrawal(u.id, to, base, sig);
     res.json({ ok: true, signature: sig });
   });
   app.post('/api/matches/:id/stake-ewallet', async (req, res) => {
@@ -182,6 +187,24 @@ export function createApp(db: DatabaseSync, svc: Service, chain: Chain, accounts
   return app;
 }
 
+/** Mainnet: hold a "starting" page until the vault has SOL for network fees. */
+async function waitForVaultSol(vaultSecret: string) {
+  const { Connection } = await import('@solana/web3.js');
+  const { parseSecret } = await import('./chain.js');
+  const conn = new Connection(config.rpcUrl, 'confirmed');
+  const vault = parseSecret(vaultSecret).publicKey;
+  let sol = 0;
+  const holding = express();
+  holding.use((_req, res) => { res.status(503).json({ error: 'Game server is starting up. Try again in a minute.' }); });
+  const hold = holding.listen(config.port, '0.0.0.0');
+  for (let i = 0; (sol = (await conn.getBalance(vault).catch(() => 0)) / 1e9) < config.minVaultSol; i++) {
+    if (i % 6 === 0) console.log(`[mainnet] waiting for SOL in vault ${vault.toBase58()} (has ${sol}, needs ${config.minVaultSol}+)`);
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+  console.log(`[mainnet] vault ${vault.toBase58()} has ${sol} SOL`);
+  await new Promise<void>((r) => hold.close(() => r()));
+}
+
 async function main() {
   const db = openDb(config.dbPath);
   let mint = config.stakeMint, vaultSecret = config.vaultSecret;
@@ -195,18 +218,25 @@ async function main() {
     await new Promise<void>((r) => holdServer.close(() => r()));
     mint = mint || b.mint; vaultSecret = vaultSecret || b.vaultSecret;
   }
+  if (config.chainMode === 'solana' && !isTestNet) await waitForVaultSol(vaultSecret);
   const chain: Chain = config.chainMode === 'solana'
     ? await createSolanaChain({ rpcUrl: config.rpcUrl, mint, vaultSecret, maxDepositAgeMs: config.depositMaxAgeMs, allowFaucet: isTestNet })
     : createMockChain();
-  const accounts = createAccounts(db, loadEncKey(config.walletEncKey, pjoin(config.dataDir, 'wallet-enc.key')));
+  const accounts = createAccounts(db, loadEncKey(config.walletEncKey, pjoin(config.dataDir, 'wallet-enc.key'), isTestNet || config.chainMode === 'mock'));
   const svc = createService(db, chain, config);
   const app = createApp(db, svc, chain, accounts, { tokenSymbol: config.tokenSymbol, cluster: config.cluster, rpcUrl: config.rpcUrl });
 
-  let busy = false;
+  let busy = false, lastSolWarn = 0;
   setInterval(async () => {
     if (busy) return;
     busy = true;
-    try { svc.sweep(); await svc.processPayouts(); } catch (e) { console.error('[worker]', e); } finally { busy = false; }
+    try {
+      svc.sweep();
+      const sol = await chain.vaultSol().catch(() => 1);
+      if (sol < config.minVaultSol) {
+        if (Date.now() - lastSolWarn > 600_000) { console.warn(`[vault] LOW SOL: ${sol} SOL. Payouts are paused until you top up ${chain.vaultOwner}.`); lastSolWarn = Date.now(); }
+      } else await svc.processPayouts();
+    } catch (e) { console.error('[worker]', e); } finally { busy = false; }
   }, 4000);
 
   app.listen(config.port, '0.0.0.0', () => {

@@ -36,7 +36,7 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-export interface Config { mode: 'mock' | 'solana'; mint: string; decimals: number; vault: string; feeBps: number; minStake: number; maxStake: number; runSeconds: number; symbol: string; cluster: string; rpcUrl: string; faucet: boolean; faucetAmount: number }
+export interface Config { mode: 'mock' | 'solana'; mint: string; decimals: number; vault: string; feeBps: number; minStake: number; maxStake: number; runSeconds: number; symbol: string; cluster: string; rpcUrl: string; faucet: boolean; faucetAmount: number; minWithdraw: number }
 export interface Me { wallet: string; kind: 'ewallet' | 'external'; email: string | null; balance: string; balanceUi: string; faucetReadyAt: number }
 export interface Match {
   id: string; creator: string; opponent: string | null; state: string; stake: string; stakeUi: string;
