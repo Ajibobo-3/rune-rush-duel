@@ -1,0 +1,6 @@
+<!doctype html><html><body style="margin:0;background:#000"><script type="module">
+import '@fontsource/unbounded/800.css'; import '@fontsource/unbounded/900.css'; import '@fontsource/manrope/700.css'; import '@fontsource/manrope/600.css';
+import { drawCard } from '../client/share.ts';
+window.card = async (m) => { await document.fonts.load('900 40px Unbounded'); await document.fonts.load('800 40px Unbounded'); await document.fonts.load('700 40px Manrope'); await document.fonts.ready; return drawCard(m, 'RUNE').toDataURL('image/png'); };
+window.ready = true;
+</script></body></html>

@@ -13,7 +13,7 @@ export function playIntro(onDone: () => void) {
     <div class="intro-title">
       <div class="intro-kicker">The Etchy arena presents</div>
       <h1>${'RUNE RUSH'.split('').map((c, i) => `<span style="--i:${i}">${c === ' ' ? '&nbsp;' : c}</span>`).join('')}</h1>
-      <p>1v1 skill duels · stake ETCHY · winner takes the pot</p>
+      <p>1v1 skill duels · stake $RUNE · winner takes the pot</p>
       <button class="btn btn-gold intro-enter">Enter the arena</button>
     </div>
     <button class="intro-skip">Skip intro →</button>`;

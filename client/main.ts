@@ -13,8 +13,14 @@ let leaveGuard: ((e: BeforeUnloadEvent) => void) | null = null;
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const short = (a?: string | null) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : '—');
-const sym = () => cfg?.symbol ?? 'ETCHY';
+const sym = () => cfg?.symbol ?? 'RUNE';
+import { shareWinCard, challengeButtons } from './share.js';
 const fmt = (v: string | number) => Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const fmtShort = (v: number) => v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${+(v / 1e3).toFixed(1)}K` : String(v);
+function presets() {
+  const min = cfg?.minStake ?? 100, max = cfg?.maxStake ?? 1_000_000;
+  return [...new Set([1, 5, 10, 50, 100].map((k) => Math.min(max, min * k)))];
+}
 const potOf = (stakeUi: string) => (Number(stakeUi) * 2 * (1 - (cfg?.feeBps ?? 500) / 10000));
 
 function toast(msg: string, err = false) {
@@ -299,7 +305,7 @@ async function arena() {
       <div><span class="eyebrow"><i></i> Arena</span><h1 style="margin-top:16px">Open challenges</h1></div>
       <form class="create" id="create"><input id="stake" type="number" min="${cfg?.minStake ?? 100}" step="any" placeholder="Stake" value="${cfg?.minStake ?? 100}"><span class="sym">${esc(sym())}</span><button class="btn btn-gold btn-sm">Open challenge</button></form>
     </div>
-    <div class="presets">${[100, 500, 1000, 5000, 25000].map((v) => `<button data-v="${v}">${fmt(v)}</button>`).join('')}</div>
+    <div class="presets">${presets().map((v) => `<button data-v="${v}">${fmtShort(v)}</button>`).join('')}</div>
     <div class="grid" id="list"><div class="empty">Loading…</div></div>
   </div>${footer()}`;
   const input = document.getElementById('stake') as HTMLInputElement;
@@ -402,6 +408,14 @@ async function duel(id: string) {
     cleanup.push(() => g.stop());
   };
 
+  const challengeHandlers = () => ({
+    '#copylink': async () => { const u = `${location.origin}/#/duel/${id}`; try { await navigator.clipboard.writeText(u); toast('Challenge link copied ✓'); } catch { prompt('Copy your challenge link', u); } },
+    '#xchallenge': () => {
+      const u = `${location.origin}/#/duel/${id}`;
+      const text = `I just locked in my score on Rune Rush ⚔️\n\nStake ${fmt(m.stakeUi)} $${sym()} and try to beat it. Same course, one run, winner takes the pot.\n\n${u}`;
+      window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+    },
+  });
   const renderOverlay = (justScored?: number) => {
     const isCreator = me === m.creator, isOpp = me && me === m.opponent;
     switch (m.state) {
@@ -418,7 +432,7 @@ async function duel(id: string) {
         }
         return act(`<h2>Run in progress</h2><p>A player is running right now.</p>`, {});
       case 'open':
-        if (isCreator) return act(`<h2>${justScored ?? m.creatorScore ?? ''}</h2><p>Score locked in 🔒 Your challenge is live in the arena. You'll be paid automatically if your score holds up.</p><a class="btn btn-ghost" href="#/arena">Back to arena</a>`, {});
+        if (isCreator) return act(`<h2>${justScored ?? m.creatorScore ?? ''}</h2><p>Score locked in 🔒 Your challenge is live in the arena. You'll be paid automatically if your score holds up.</p><p style="margin-top:-4px"><b>Send it to a rival:</b></p>${challengeButtons()} <a class="btn btn-ghost" href="#/arena">Back to arena</a>`, challengeHandlers());
         return act(`<h2>Accept this duel?</h2><p>Stake ${esc(fmt(m.stakeUi))} ${esc(sym())} and beat a hidden score on the same course. Winner takes ${esc(fmt(potOf(m.stakeUi)))}.</p><button class="btn btn-gold" id="j">Accept & stake</button>`,
           { '#j': async () => { if (!(await requireWallet())) return; await api(`/api/matches/${id}/join`, {}); await refresh(); if (m.state === 'reserved') await stake(); } });
       case 'reserved':
@@ -430,7 +444,8 @@ async function duel(id: string) {
         return act(`<h2>${title}</h2>
           <div class="result-score"><div><div class="n ${m.winner === m.creator ? 'win' : ''}">${m.creatorScore ?? 0}</div><div class="l">Challenger</div></div><div><div class="n ${m.winner === m.opponent ? 'win' : ''}">${m.opponentScore ?? 0}</div><div class="l">Opponent</div></div></div>
           <p>${tie ? 'Both stakes refunded in full.' : `${esc(short(m.winner))} takes <b class="gold-text">${esc(fmt(m.prizeUi ?? 0))} ${esc(sym())}</b>, paid on-chain.`}</p>
-          <a class="btn btn-gold" href="#/arena">Next duel</a>`, {});
+          ${won && !tie ? '<button class="btn btn-gold" id="share">Share my win on X</button> <button class="btn btn-ghost" id="card">Save win card</button> ' : ''}<a class="btn ${won && !tie ? 'btn-ghost' : 'btn-gold'}" href="#/arena">Next duel</a>`,
+          won && !tie ? { '#share': () => shareWinCard(m, sym(), 'share'), '#card': () => shareWinCard(m, sym(), 'save') } : {});
       }
       default:
         return act(`<h2>${esc(m.state)}</h2><p>This duel is closed. Any stake was refunded.</p><a class="btn btn-ghost" href="#/arena">Back to arena</a>`, {});
@@ -624,7 +639,7 @@ function rules() {
       <li>A run can't be submitted faster than it takes to play it.</li>
       <li>Every stake is checked on-chain (the right token, the exact amount, signed by you), and a transaction can never be reused.</li></ul>`],
     ['faq', 'FAQ', `<div class="faq">
-      <details><summary>Do I need ETCHY to practice?</summary><p>No. Practice is free and needs no wallet.</p></details>
+      <details><summary>Do I need ${esc(sym())} to practice?</summary><p>No. Practice is free and needs no wallet.</p></details>
       <details><summary>Which wallets work?</summary><p>Phantom, Solflare and Backpack on Solana.</p></details>
       <details><summary>Can I see my opponent's score before I play?</summary><p>No. Scores stay hidden until the duel settles, so neither player knows the target.</p></details>
       <details><summary>Where do my winnings go?</summary><p>Straight to the wallet you played with, usually within seconds. You can see each payout transaction under My duels.</p></details>

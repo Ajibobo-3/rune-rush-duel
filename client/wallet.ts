@@ -108,9 +108,8 @@ export async function stake(cfg: Config, matchId: string, onStatus: (s: string) 
     sig = (await bs58()).encode(out.signature);
   } else {
     const [out] = await f['solana:signTransaction'].signTransaction({ account, chain: chainFor(cfg), transaction: bytes });
-    await import('./polyfill.js');
-    const { Connection } = await import('@solana/web3.js');
-    sig = await new Connection(cfg.rpcUrl, 'confirmed').sendRawTransaction(out.signedTransaction);
+    let bin = ''; (out.signedTransaction as Uint8Array).forEach((b: number) => (bin += String.fromCharCode(b)));
+    ({ signature: sig } = await api<{ signature: string }>('/api/tx/send', { tx: btoa(bin) }));
   }
   try { localStorage.setItem(pendingKey, sig); } catch {}
   onStatus('Stake sent, confirming on-chain…');

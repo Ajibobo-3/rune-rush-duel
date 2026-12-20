@@ -24,6 +24,8 @@ export interface Chain {
   buildDepositTx(wallet: string, amount: bigint, memo: string): Promise<string>;
   preparePayout(to: string, amount: bigint): Promise<PreparedPayout>;
   broadcast(rawTx: string): Promise<void>;
+  /** Send a transaction a player's wallet already signed (for wallets that sign but don't send). Returns its signature. */
+  relay(rawTx: string): Promise<string>;
   checkSignature(sig: string, lastValidBlockHeight: number): Promise<SigStatus>;
   /** Move tokens out of a custodial (e-wallet) account. The vault pays the network fee. Returns the confirmed signature. */
   custodialTransfer(from: Keypair, to: string, amount: bigint, memo?: string, opts?: { createDest?: boolean }): Promise<string>;
@@ -140,6 +142,10 @@ export async function createSolanaChain(opts: {
       await conn.sendRawTransaction(Buffer.from(rawTx, 'base64'), { skipPreflight: false, maxRetries: 5 });
     },
 
+    async relay(rawTx) {
+      return conn.sendRawTransaction(Buffer.from(rawTx, 'base64'), { skipPreflight: false, maxRetries: 5 });
+    },
+
     async hasTokenAccount(owner) {
       return !!(await conn.getAccountInfo(getAssociatedTokenAddressSync(mint, new PublicKey(owner), true, programId)));
     },
@@ -221,6 +227,7 @@ export function createMockChain(): Chain & { sent: { to: string; amount: bigint 
       prepared.set(signature, { to, amount });
       return { signature, rawTx: signature, lastValidBlockHeight: Number.MAX_SAFE_INTEGER };
     },
+    async relay() { throw new Error('Relay is not used in mock mode'); },
     async broadcast(rawTx) {
       const p = prepared.get(rawTx);
       if (p && !landed.has(rawTx)) { landed.add(rawTx); sent.push(p); balances.set(p.to, bal(p.to) + p.amount); }

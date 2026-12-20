@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, Transaction } from '@solana/web3.js';
 import { config, isTestNet } from './config.js';
 import { createAccounts, loadEncKey, type Accounts } from './accounts.js';
 import { bootstrapDevnet } from './bootstrap.js';
@@ -97,6 +97,18 @@ export function createApp(db: DatabaseSync, svc: Service, chain: Chain, accounts
     faucetLog.set(key, Date.now()); if (u) accounts.markFaucet(u.id);
     res.json({ ok: true, amountUi: svc.toUi(amount) });
   });
+  // Some wallets only sign; the browser can't reach the public RPC, so the server sends the stake for them.
+  app.post('/api/tx/send', async (req, res) => {
+    const wallet = auth(req);
+    const raw = String(req.body?.tx ?? '');
+    if (!raw || raw.length > 2000) throw new HttpError(400, 'Bad transaction');
+    let payer: string | undefined;
+    try { payer = Transaction.from(Buffer.from(raw, 'base64')).feePayer?.toBase58(); } catch { throw new HttpError(400, 'Bad transaction'); }
+    if (payer !== wallet) throw new HttpError(403, 'That transaction is not from your wallet');
+    try { res.json({ signature: await chain.relay(raw) }); }
+    catch (e) { throw new HttpError(502, `Solana rejected the transaction: ${(e as Error).message.slice(0, 160)}`); }
+  });
+
   app.post('/api/me/withdraw', async (req, res) => {
     const w = auth(req);
     const u = accounts.verifyPassword(w, req.body?.password);
