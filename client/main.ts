@@ -395,8 +395,18 @@ const SPRITES = [
   { kind: 'block', name: 'Obsidian monolith', pts: '−1 life', color: 'var(--red)', text: 'Dodge it. A hit costs a life and resets your combo. Three hits ends the run.' },
 ];
 
+/** Tracks which canvases are on screen, so off-screen ones skip drawing. */
+const visObservers: IntersectionObserver[] = [];
+function watchVisible(els: Element[]): Set<Element> {
+  const set = new Set<Element>();
+  const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? set.add(e.target) : set.delete(e.target))), { rootMargin: '100px' });
+  els.forEach((el) => io.observe(el));
+  visObservers.push(io);
+  return set;
+}
+
 function fitCanvas(c: HTMLCanvasElement) {
-  const dpr = Math.min(2, devicePixelRatio || 1);
+  const dpr = Math.min(1.5, devicePixelRatio || 1);
   c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
   const ctx = c.getContext('2d')!; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return ctx;
@@ -405,10 +415,12 @@ function fitCanvas(c: HTMLCanvasElement) {
 function animateSprites(): () => void {
   const cs = [...document.querySelectorAll<HTMLCanvasElement>('canvas[data-sprite]')];
   const ctxs = cs.map(fitCanvas);
+  const vis = watchVisible(cs);
   let raf = 0;
   const loop = (ms: number) => {
     const t = ms / 1000;
     cs.forEach((c, i) => {
+      if (!vis.has(c) || document.hidden) return;
       const ctx = ctxs[i], w = c.clientWidth, h = c.clientHeight;
       ctx.clearRect(0, 0, w, h);
       const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
@@ -426,10 +438,12 @@ function animateSprites(): () => void {
 function animateCards(): () => void {
   const cs = [...document.querySelectorAll<HTMLCanvasElement>('canvas[data-fx]')];
   const ctxs = cs.map(fitCanvas);
+  const vis = watchVisible(cs);
   let raf = 0;
   const loop = (ms: number) => {
     const t = ms / 1000;
     cs.forEach((c, i) => {
+      if (!vis.has(c) || document.hidden) return;
       const ctx = ctxs[i], w = c.clientWidth, h = c.clientHeight, fx = c.dataset.fx;
       ctx.fillStyle = '#0c0a13'; ctx.fillRect(0, 0, w, h);
       if (fx === 'podium') {
@@ -546,6 +560,7 @@ function rules() {
 // --------------------------------------------------------------- ROUTER
 async function route() {
   cleanup.forEach((f) => f()); cleanup = [];
+  visObservers.splice(0).forEach((io) => io.disconnect());
   if (leaveGuard) { window.removeEventListener('beforeunload', leaveGuard); leaveGuard = null; }
   closeModal();
   const [, page, id] = location.hash.replace(/^#/, '').split('/');

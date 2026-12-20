@@ -69,13 +69,16 @@ export function runGame(o: RunOptions) {
   let w = 0, h = 0, dpr = 1;
 
   const resize = () => {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = Math.min(o.autopilot ? 1.25 : 2, window.devicePixelRatio || 1);
     w = canvas.clientWidth; h = canvas.clientHeight;
     canvas.width = w * dpr; canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
   const ro = new ResizeObserver(resize); ro.observe(canvas);
+  let onScreen = true;
+  const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; });
+  io.observe(canvas);
 
   const press = (m: Move) => { if (!o.autopilot && !s.done) pending = m; };
   const onKey = (e: KeyboardEvent) => {
@@ -219,6 +222,7 @@ export function runGame(o: RunOptions) {
   }
 
   const loop = (ms: number) => {
+    if (!onScreen || document.hidden) { last = ms; raf = requestAnimationFrame(loop); return; }
     const dt = Math.min(250, ms - last); last = ms;
     acc += dt;
     const stepMs = 1000 / TICK_RATE;
@@ -234,7 +238,7 @@ export function runGame(o: RunOptions) {
   raf = requestAnimationFrame((ms) => { last = ms; loop(ms); });
 
   return {
-    stop() { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('keydown', onKey); canvas.removeEventListener('pointerdown', onPointer); },
+    stop() { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); window.removeEventListener('keydown', onKey); canvas.removeEventListener('pointerdown', onPointer); },
     state: () => s,
   };
 }
