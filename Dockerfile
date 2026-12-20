@@ -11,4 +11,4 @@ COPY index.html vite.config.ts tsconfig.json ./
 RUN npx vite build
 ENV NODE_ENV=production DATA_DIR=/data
 EXPOSE 8787
-CMD ["npx", "tsx", "server/index.ts"]
+CMD ["node", "--import", "tsx", "server/index.ts"]

@@ -250,3 +250,7 @@ async function main() {
 if (process.argv[1] && resolve(process.argv[1]).endsWith(join('server', 'index.ts'))) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }
+
+// Railway stops the old container with SIGTERM on every deploy: exit cleanly so it isn't reported as a crash.
+// Payouts are safe to interrupt: each one stores its signature before broadcasting and is re-checked on start.
+for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { console.log(`[shutdown] ${sig}, exiting cleanly`); process.exit(0); });
