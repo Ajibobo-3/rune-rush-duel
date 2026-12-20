@@ -19,6 +19,19 @@ if (mode === 'stills') {
 } else if (mode === 'hypestills') {
   await p.evaluate(() => window.setupVideo(1080));
   for (const t of process.argv.slice(3).map(Number)) save(`/home/claude/media/hs_${t}.jpg`, await p.evaluate((t) => window.hype(t), t));
+} else if (mode === 'upstills') {
+  await p.evaluate(() => window.setupVideo(1080));
+  for (const t of process.argv.slice(3).map(Number)) save(`/home/claude/media/us_${t}.jpg`, await p.evaluate((t) => window.update(t), t));
+} else if (mode === 'update') {
+  await p.evaluate(() => window.setupVideo(1080));
+  const ff = spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '/home/claude/media/update_tmp.mp4'], { stdio: ['pipe', 'inherit', 'inherit'] });
+  for (let i = 0; i < 900; i++) {
+    const url = await p.evaluate((t) => window.update(t), i / 30);
+    if (!ff.stdin.write(Buffer.from(url.split(',')[1], 'base64'))) await new Promise(r => ff.stdin.once('drain', r));
+  }
+  ff.stdin.end();
+  await new Promise((res, rej) => ff.on('close', c => c === 0 ? res() : rej(new Error('ffmpeg ' + c))));
 } else if (mode === 'hype') {
   await p.evaluate(() => window.setupVideo(1080));
   const ff = spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-',

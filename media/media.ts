@@ -7,6 +7,7 @@ import '@fontsource/manrope/700.css';
 import '@fontsource/jetbrains-mono/500.css';
 import { createGame, step, speedAt, multiplier, PLAYER_Y, LANES, type GameState, type Move } from '../shared/game.js';
 import { drawSprite } from '../client/gameview.js';
+import { drawCard } from '../client/share.js';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -637,6 +638,159 @@ function hypeFrame(t: number) {
   if (t > 19.4) { ctx.fillStyle = `rgba(0,0,0,${clamp((t - 19.4) / 0.6)})`; ctx.fillRect(0, 0, W, H); }
 }
 (window as any).hype = (t: number) => { hypeFrame(t); return canvas.toDataURL('image/jpeg', 0.92); };
+
+
+// ---------------------------------------------------------------- update video (30 s, 128 BPM): $RUNE duels, challenge links, win cards
+let winCardImg: HTMLCanvasElement | null = null;
+function chip(x: number, y: number, w: number, h: number, text: string, on: boolean, a: number) {
+  ctx.save(); ctx.globalAlpha = a;
+  if (on) { const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, '#ffe7a6'); g.addColorStop(0.5, GOLD); g.addColorStop(1, BTC); ctx.fillStyle = g; ctx.shadowColor = 'rgba(247,160,40,.6)'; ctx.shadowBlur = 30; }
+  else { ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.strokeStyle = 'rgba(247,179,59,.45)'; ctx.lineWidth = 3; }
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); if (!on) ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.fillStyle = on ? '#140d02' : INK; ctx.font = `800 ${h * 0.42}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + w / 2, y + h / 2 + 2);
+  ctx.restore();
+}
+function label(text: string, t: number, at: number, y: number, color = INK, size = W * 0.034) {
+  const p = ease((t - at) / 0.3); if (p <= 0) return;
+  small(text, W / 2, y + (1 - p) * 20, size, color, p, `700 ${size}px ${BODY}`);
+}
+function sectionTag(text: string, t: number, at: number) {
+  const p = ease((t - at) / 0.25); if (p <= 0) return;
+  ctx.save(); ctx.globalAlpha = p; ctx.font = `800 ${W * 0.026}px ${MONO}`; const tw = ctx.measureText(text).width + W * 0.06;
+  ctx.fillStyle = 'rgba(46,242,201,.12)'; ctx.strokeStyle = 'rgba(46,242,201,.7)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(W / 2 - tw / 2, H * 0.06, tw, W * 0.06, W * 0.03); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = TEAL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, W / 2, H * 0.06 + W * 0.03 + 1); ctx.restore();
+}
+function updateFrame(t: number) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const cx = W / 2, cy = H / 2;
+  const drops = [BAR, BAR * 14];
+  const full = (t >= BAR && t < BAR * 13) || t >= BAR * 14;
+  const bp = (t % B) / B;
+  const pulse = full ? 1 + 0.018 * Math.exp(-bp * 7) : 1;
+  const shake = drops.reduce((a, d) => a + chromaShake(t, d, W * 0.012), 0);
+  ctx.save(); ctx.translate(cx + shake, cy); ctx.scale(pulse, pulse); ctx.translate(-cx, -cy);
+
+  // bar 0: build
+  if (t < BAR + 0.1) {
+    bg(); warp(t, t * 0.9, 0.4 + t / BAR);
+    beatCut(t, [['UPDATE', 0.05, { gold: true }], ['JUST', B], ['DROPPED', B * 2], ['⚡', B * 3, { size: 1.6 }]], cy, W * 0.14);
+  }
+  // bars 1-2: $RUNE is the stake
+  if (win(t, BAR, BAR * 3 + 0.15)) {
+    bg(); rays(cx, cy - H * 0.13, t * 2, 0.1); runeRing(cx, cy - H * 0.13, W, t * 1.6, 0.85);
+    coin(cx, cy - H * 0.13, W * 0.14 * easeBack((t - BAR) / 0.35) * (1 + 0.05 * Math.exp(-bp * 6)), (t - BAR) * 3.2, 1.3, 'ᚱ');
+    shards(t, BAR, cx, cy - H * 0.13); flash(t, BAR, 0.5); shockwave(t, BAR, cx, cy - H * 0.13);
+    beatCut(t, [['DUELS ARE NOW', BAR, { size: 0.8 }], ['STAKED IN', BAR + B * 2, { size: 0.8 }], ['$RUNE', BAR + B * 4, { gold: true, size: 1.5 }], ['', BAR * 3]], H * 0.8, W * 0.12);
+    flash(t, BAR + B * 4, 0.3, '255,200,120');
+  }
+  // bars 3-5: stake presets + gameplay behind
+  if (win(t, BAR * 3, BAR * 6 + 0.15)) {
+    const t0 = BAR * 3;
+    bg(); const tick = 900 + Math.round((t - t0) * 60 * 1.15); advanceGame(tick); drawGame(t, tick, 0.35);
+    ctx.fillStyle = 'rgba(7,6,10,.45)'; ctx.fillRect(0, 0, W, H);
+    sectionTag('NEW · 01', t, t0);
+    slam('STAKE $RUNE', t, t0 + 0.05, BAR * 6 - 0.1, H * 0.24, W * 0.11, { gold: true, out: false });
+    slam('WIN $RUNE', t, t0 + B * 2, BAR * 6 - 0.1, H * 0.36, W * 0.11, { out: false });
+    const vals = ['100K', '500K', '1M', '5M', '10M'];
+    const sel = Math.min(4, Math.floor(clamp((t - t0 - B * 4) / (B * 1.5), 0, 4.99)));
+    const cw = W * 0.16, gap = W * 0.02, tot = cw * 5 + gap * 4;
+    vals.forEach((v, i) => { const at = t0 + B * (4 + i * 0.5); const p = ease((t - at) / 0.2); if (p > 0) chip(cx - tot / 2 + i * (cw + gap), H * 0.55 + (1 - p) * 30, cw, W * 0.08, v, i === sel && t > t0 + B * 4, p); });
+    label('Pick your stake. Winner takes the pot, paid on-chain.', t, t0 + B * 7, H * 0.7, '#d8d0e4');
+    for (let k = 0; k < 3; k++) flash(t, t0 + k * BAR, 0.15, '255,230,190');
+  }
+  // bars 6-8: challenge links
+  if (win(t, BAR * 6, BAR * 9 + 0.15)) {
+    const t0 = BAR * 6; bg();
+    sectionTag('NEW · 02', t, t0);
+    slam('CHALLENGE', t, t0 + 0.05, BAR * 9 - 0.1, H * 0.19, W * 0.11, { gold: true, out: false });
+    slam('YOUR RIVALS', t, t0 + B, BAR * 9 - 0.1, H * 0.3, W * 0.09, { out: false });
+    // post mock
+    const p = easeBack((t - t0 - B * 2) / 0.45); if (p > 0) {
+      const pw = W * 0.82, ph = H * 0.42, px = cx - pw / 2, py = H * 0.38 + (1 - p) * 60;
+      ctx.save(); ctx.globalAlpha = clamp(p);
+      ctx.fillStyle = '#121019'; ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 2; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 40;
+      ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 28); ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+      coin(px + W * 0.07, py + W * 0.07, W * 0.032, 0, 0, 'ᚱ');
+      small('You', px + W * 0.12, py + W * 0.055, W * 0.03, INK, 1, `800 ${W * 0.03}px ${BODY}`, 'left');
+      small('@rushers · now', px + W * 0.12, py + W * 0.09, W * 0.024, '#7d7590', 1, `600 ${W * 0.024}px ${BODY}`, 'left');
+      const lines = ['I just locked in my score on Rune Rush ⚔️', 'Stake 1,000,000 $RUNE and try to beat it.', 'Same course, one run, winner takes the pot.'];
+      const shown = Math.floor(clamp((t - t0 - B * 3) / (B * 2), 0, 1) * lines.join('\n').length);
+      let left = shown;
+      lines.forEach((ln, i) => { const part = ln.slice(0, Math.max(0, left)); left -= ln.length + 1; small(part, px + W * 0.05, py + W * (0.17 + i * 0.05), W * 0.03, INK, 1, `600 ${W * 0.03}px ${BODY}`, 'left'); });
+      const lp = ease((t - t0 - B * 5.5) / 0.3);
+      if (lp > 0) { ctx.globalAlpha = lp; ctx.fillStyle = 'rgba(247,179,59,.1)'; ctx.strokeStyle = 'rgba(247,179,59,.6)'; ctx.beginPath(); ctx.roundRect(px + W * 0.05, py + ph - W * 0.1, pw - W * 0.1, W * 0.07, 16); ctx.fill(); ctx.stroke();
+        small('runerush.online/#/duel/…', px + W * 0.08, py + ph - W * 0.065, W * 0.028, GOLD, lp, `500 ${W * 0.028}px ${MONO}`, 'left'); }
+      ctx.restore();
+    }
+    const bpp = ease((t - t0 - B * 8) / 0.3);
+    if (bpp > 0) { chip(cx - W * 0.4, H * 0.835, W * 0.44, W * 0.08, 'Challenge on X', true, bpp); chip(cx + W * 0.07, H * 0.835, W * 0.33, W * 0.08, 'Copy link', false, bpp); }
+    label('One tap. Your friends land straight in your duel.', t, t0 + B * 9, H * 0.955, '#d8d0e4', W * 0.028);
+  }
+  // bars 9-11: win cards
+  if (win(t, BAR * 9, BAR * 12 + 0.15)) {
+    const t0 = BAR * 9; bg();
+    if (!winCardImg) winCardImg = drawCard({ creator: 'A1b2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx9Rk2', opponent: '8sqBxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx7vB7', winner: '8sqBxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx7vB7', creatorScore: 2610, opponentScore: 2847, prizeUi: '1900000', stakeUi: '1000000' } as any, 'RUNE');
+    sectionTag('NEW · 03', t, t0);
+    slam('FLEX', t, t0 + 0.05, BAR * 12 - 0.1, H * 0.19, W * 0.13, { gold: true, out: false });
+    slam('EVERY WIN', t, t0 + B, BAR * 12 - 0.1, H * 0.31, W * 0.1, { out: false });
+    const p = easeBack((t - t0 - B * 2) / 0.5);
+    if (p > 0) {
+      const cw = W * 0.86, chh = cw * 675 / 1200, tilt = (1 - clamp(p)) * 0.25 + Math.sin(t * 1.4) * 0.012;
+      ctx.save(); ctx.translate(cx, H * 0.62); ctx.rotate(-tilt); ctx.scale(0.6 + 0.4 * p, 0.6 + 0.4 * p); ctx.globalAlpha = clamp(p);
+      ctx.shadowColor = 'rgba(247,147,26,.45)'; ctx.shadowBlur = 60;
+      ctx.beginPath(); ctx.roundRect(-cw / 2, -chh / 2, cw, chh, 24); ctx.clip(); ctx.drawImage(winCardImg, -cw / 2, -chh / 2, cw, chh);
+      // sheen
+      const sx = ((t - t0) * 0.9 % 2 - 0.5) * cw; const g = ctx.createLinearGradient(sx - 80, 0, sx + 80, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,.18)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(-cw / 2, -chh / 2, cw, chh);
+      ctx.restore();
+    }
+    label('Win a duel → your win card is ready to post on X.', t, t0 + B * 6, H * 0.93, '#d8d0e4', W * 0.03);
+  }
+  // bar 12: fast gameplay
+  if (win(t, BAR * 12, BAR * 13 + 0.1)) {
+    const tick = 1300 + Math.round((t - BAR * 12) * 60 * 1.4); advanceGame(tick); drawGame(t, tick, 1);
+    beatCut(t, [['PLAY', BAR * 12, { gold: true }], ['WIN', BAR * 12 + B], ['POST', BAR * 12 + B * 2, { color: TEAL }], ['REPEAT', BAR * 12 + B * 3, { gold: true }]], H * 0.82, W * 0.13);
+  }
+  // bar 13: breakdown
+  if (win(t, BAR * 13, BAR * 14 + 0.05)) {
+    bg(); const f = (t - BAR * 13) / BAR; warp(t, t * (0.5 + f * 2), 0.3 + f * 1.2);
+    sigil(t, BAR * 13, BAR * 14 - 0.25, cx, cy);
+    beatCut(t, [['LIVE', BAR * 13, { gold: true, size: 1.4 }], ['RIGHT', BAR * 13 + B * 2], ['NOW', BAR * 13 + B * 3, { gold: true, size: 1.5 }]], cy, W * 0.13);
+  }
+  // bars 14+: end card
+  if (t >= BAR * 14) {
+    const t0 = BAR * 14; bg();
+    rays(cx, H * 0.25, t * 1.5, 0.08); runeRing(cx, H * 0.25, W * 0.95, t * 1.3, 0.75);
+    coin(cx, H * 0.25, W * 0.1 * easeBack((t - t0) / 0.4) * (1 + 0.06 * Math.exp(-bp * 6)), (t - t0) * 2.4, 1.2, 'ᚱ');
+    shards(t, t0, cx, H * 0.25); flash(t, t0, 0.55); shockwave(t, t0, cx, H * 0.25);
+    ctx.save(); const tp = easeBack((t - t0 - 0.1) / 0.35); ctx.globalAlpha = clamp((t - t0) / 0.15);
+    ctx.font = `900 ${W * 0.15}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.translate(cx, H * 0.46); ctx.scale(0.7 + 0.3 * tp, 0.7 + 0.3 * tp);
+    ctx.fillStyle = goldFill(-80, 80); ctx.shadowColor = 'rgba(247,147,26,.7)'; ctx.shadowBlur = 40; ctx.fillText('$RUNE', 0, 0); ctx.restore();
+    const feats = ['STAKE $RUNE', 'CHALLENGE LINKS', 'WIN CARDS'];
+    feats.forEach((f, i) => { const at = t0 + B * (1 + i * 0.6); const p = ease((t - at) / 0.25); if (p > 0) small('✓ ' + f, cx, H * (0.55 + i * 0.045), W * 0.03, i === 0 ? GOLD : INK, p, `800 ${W * 0.03}px ${DISPLAY}`); });
+    const cp = ease((t - t0 - B * 3.5) / 0.3);
+    ctx.save(); ctx.globalAlpha = cp;
+    const bw = W * 0.9, bh = W * 0.11, bx = cx - bw / 2, by = H * 0.7 + (1 - cp) * 30;
+    ctx.fillStyle = 'rgba(247,179,59,.09)'; ctx.strokeStyle = 'rgba(247,179,59,.75)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 20); ctx.fill(); ctx.stroke();
+    small('CA', bx + W * 0.04, by + bh * 0.3, W * 0.022, GOLD, 1, `900 ${W * 0.022}px ${DISPLAY}`, 'left');
+    ctx.font = `500 ${W * 0.031}px ${MONO}`; const ms = Math.min(W * 0.031, W * 0.031 * (bw - W * 0.08) / ctx.measureText(CA_ADDR).width);
+    small(CA_ADDR, cx, by + bh * 0.66, ms, INK, 1, `500 ${ms}px ${MONO}`); ctx.restore();
+    const p = ease((t - t0 - B * 5) / 0.35);
+    ctx.save(); ctx.globalAlpha = p;
+    const pw = W * 0.56, ph = W * 0.09, px = cx - pw / 2, py = H * 0.85 + (1 - p) * 30;
+    const g = ctx.createLinearGradient(px, py, px + pw, py + ph); g.addColorStop(0, '#ffe7a6'); g.addColorStop(0.45, GOLD); g.addColorStop(1, BTC);
+    ctx.fillStyle = g; ctx.shadowColor = 'rgba(247,160,40,.6)'; ctx.shadowBlur = 36 * (1 + Math.exp(-bp * 5));
+    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = '#140d02'; ctx.font = `800 ${W * 0.042}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('runerush.online', cx, py + ph / 2 + 2); ctx.restore();
+    small('18+ · Play responsibly · DYOR', cx, H * 0.972, W * 0.019, '#6c6580', ease((t - t0 - B * 7) / 0.4), `600 ${W * 0.019}px ${BODY}`);
+  }
+  ctx.restore();
+  const v = ctx.createRadialGradient(cx, cy, W * 0.35, cx, cy, W * 0.78);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.5)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  if (t > 29.4) { ctx.fillStyle = `rgba(0,0,0,${clamp((t - 29.4) / 0.6)})`; ctx.fillRect(0, 0, W, H); }
+}
+(window as any).update = (t: number) => { updateFrame(t); return canvas.toDataURL('image/jpeg', 0.92); };
 
 // ---------------------------------------------------------------- API for the capture script
 (window as any).ready = document.fonts.ready.then(() => Promise.all([
