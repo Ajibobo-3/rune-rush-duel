@@ -500,6 +500,144 @@ function articleCover() {
   ctx.textAlign = 'right'; ctx.font = `600 ${H * 0.032}px ${BODY}`; ctx.fillStyle = '#cfc6dd'; ctx.fillText('runerush.online', W * 0.96, H * 0.09);
 }
 
+
+// ---------------------------------------------------------------- $RUNE hype video (20 s, 128 BPM)
+const B = 60 / 128, BAR = B * 4;
+const CA_ADDR = 'ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH';
+function beatCut(t: number, list: [string, number, { gold?: boolean; color?: string; size?: number }?][], y: number, base: number) {
+  for (let i = 0; i < list.length; i++) {
+    const [txt, at, o] = list[i]; const end = i + 1 < list.length ? list[i + 1][1] : at + B * 2;
+    if (t < at || t >= end) continue;
+    const p = (t - at) / 0.12, k = 1.25 - 0.25 * easeBack(p);
+    ctx.save(); ctx.font = `900 ${base * (o?.size ?? 1)}px ${DISPLAY}, sans-serif`;
+    const fit = Math.min(1, (W * 0.88) / ctx.measureText(txt).width);
+    ctx.translate(W / 2, y); ctx.scale(k * fit, k * fit); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.globalAlpha = clamp(p * 2);
+    ctx.shadowColor = o?.gold ? 'rgba(247,147,26,.75)' : 'rgba(0,0,0,.7)'; ctx.shadowBlur = base * 0.3;
+    ctx.fillStyle = o?.gold ? goldFill(-base / 2, base / 2) : (o?.color ?? INK); ctx.fillText(txt, 0, 0);
+    ctx.restore();
+  }
+}
+function chromaShake(t: number, at: number, amt: number) { const f = t - at; if (f < 0 || f > 0.35) return 0; return Math.sin(f * 90) * amt * (1 - f / 0.35); }
+function hypeFrame(t: number) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const cx = W / 2, cy = H / 2;
+  const drops = [BAR, BAR * 8];
+  const inBeat = (t >= BAR && t < BAR * 7) || t >= BAR * 8;
+  const bp = ((t % B) / B);
+  const pulse = inBeat ? 1 + 0.022 * Math.exp(-bp * 7) : 1;
+  const shake = drops.reduce((a, d) => a + chromaShake(t, d, W * 0.012), 0);
+  ctx.save(); ctx.translate(cx + shake, cy); ctx.scale(pulse, pulse); ctx.translate(-cx, -cy);
+
+  // ---- bar 0: build. "$RUNE" "IS" "LIVE" on heartbeat
+  if (t < BAR + 0.1) {
+    bg(); warp(t, t * 0.9, 0.4 + t / BAR);
+    beatCut(t, [['THE ARENA', 0.05], ['JUST GOT', B * 1], ['A TOKEN', B * 2], ['⚡', B * 3, { size: 1.6 }]], cy, W * 0.13);
+  }
+  // ---- bars 1-2: DROP. coin + identity cuts
+  if (win(t, BAR, BAR * 3 + 0.2)) {
+    const a = 1 - clamp((t - BAR * 3) / 0.2);
+    ctx.globalAlpha = a; bg(); ctx.globalAlpha = 1;
+    ctx.save(); ctx.globalAlpha = a;
+    rays(cx, cy - H * 0.12, t * 2, 0.1);
+    runeRing(cx, cy - H * 0.12, W, t * 1.6, 0.85);
+    const r = W * 0.15 * easeBack((t - BAR) / 0.35) * (1 + 0.05 * Math.exp(-bp * 6));
+    coin(cx, cy - H * 0.12, r, (t - BAR) * 3.2, 1.3, 'ᚱ');
+    shards(t, BAR, cx, cy - H * 0.12);
+    ctx.restore();
+    beatCut(t, [['$RUNE', BAR, { gold: true, size: 1.5 }], ['IS LIVE', BAR + B * 2, { size: 1.2 }], ['ON ETCHY', BAR + B * 4, { gold: true }], ['BITCOIN RUNES', BAR + B * 5], ['SOLANA SPEED', BAR + B * 6, { color: TEAL }], ['PAIRED WITH WBTC', BAR + B * 7, { gold: true, size: 0.85 }]], H * 0.8, W * 0.12);
+    flash(t, BAR, 0.5); shockwave(t, BAR, cx, cy - H * 0.12);
+    flash(t, BAR + B * 4, 0.25, '255,200,120');
+  }
+  // ---- bars 3-5: gameplay, hard captions every half bar
+  if (win(t, BAR * 3, BAR * 6 + 0.2)) {
+    const tick = 900 + Math.round((t - BAR * 3) * 60 * 1.15);
+    advanceGame(tick);
+    const a = clamp((t - BAR * 3) / 0.15) * (1 - clamp((t - BAR * 6) / 0.2));
+    drawGame(t, tick, a);
+    const caps: [string, number, string?][] = [['1v1 SKILL DUELS', BAR * 3], ['SAME COURSE', BAR * 3.5, TEAL], ['NO LUCK. NO BOTS.', BAR * 4], ['BEST SCORE WINS', BAR * 4.5, GOLD], ['WINNER', BAR * 5, GOLD], ['TAKES THE POT', BAR * 5.5, GOLD]];
+    for (let i = 0; i < caps.length; i++) {
+      const [txt, at, col] = caps[i]; const end = i + 1 < caps.length ? caps[i + 1][1] : BAR * 6;
+      if (t < at || t >= end) continue;
+      const p = ease((t - at) / 0.12);
+      ctx.save(); ctx.globalAlpha = a;
+      let size = W * 0.075; ctx.font = `900 ${size}px ${DISPLAY}`;
+      const raw = ctx.measureText(txt).width; if (raw + size > W * 0.9) { size *= (W * 0.9) / (raw + size); ctx.font = `900 ${size}px ${DISPLAY}`; }
+      const tw = ctx.measureText(txt).width + size, y = H * 0.82;
+      ctx.translate(cx, y); ctx.scale(1.15 - 0.15 * p, 1.15 - 0.15 * p);
+      ctx.fillStyle = 'rgba(7,6,10,.82)'; ctx.beginPath(); ctx.roundRect(-tw / 2, -size * 0.85, tw, size * 1.7, size * 0.3); ctx.fill();
+      ctx.fillStyle = col ?? INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 0, 2);
+      ctx.restore();
+    }
+    for (let k = 0; k < 6; k++) flash(t, BAR * 3 + k * BAR / 2, 0.12, '255,230,190');
+  }
+  // ---- bar 6: BUILT, NOT PROMISED checklist
+  if (win(t, BAR * 6, BAR * 7 + 0.1)) {
+    bg();
+    const t0 = BAR * 6;
+    slam('ALREADY BUILT', t, t0, BAR * 7 - 0.05, H * 0.22, W * 0.1, { gold: true, out: false });
+    const items = ['LIVE GAME', 'ON-CHAIN PAYOUTS', 'PHANTOM · METAMASK · EMAIL', 'SERVER-CHECKED SCORES'];
+    items.forEach((it, i) => {
+      const at = t0 + B * (i * 0.75 + 0.5), p = ease((t - at) / 0.15); if (t < at) return;
+      const y = H * (0.4 + i * 0.12);
+      ctx.save(); ctx.globalAlpha = p; ctx.translate((1 - p) * -60, 0);
+      ctx.fillStyle = 'rgba(46,242,201,.14)'; ctx.strokeStyle = 'rgba(46,242,201,.7)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(W * 0.12, y - W * 0.04, W * 0.08, W * 0.08, 16); ctx.fill(); ctx.stroke();
+      small('✓', W * 0.16, y + 2, W * 0.05, TEAL, 1, `900 ${W * 0.05}px ${BODY}`);
+      ctx.font = `800 ${W * 0.042}px ${DISPLAY}`; const fs = W * 0.042 * Math.min(1, (W * 0.7) / ctx.measureText(it).width); small(it, W * 0.24, y + 2, fs, INK, 1, `800 ${fs}px ${DISPLAY}`, 'left');
+      ctx.restore();
+    });
+  }
+  // ---- bar 7: breakdown + riser
+  if (win(t, BAR * 7, BAR * 8 + 0.05)) {
+    bg(); const f = (t - BAR * 7) / BAR;
+    warp(t, t * (0.5 + f * 2), 0.3 + f * 1.2);
+    sigil(t, BAR * 7, BAR * 8 - 0.25, cx, cy);
+    beatCut(t, [['ARE YOU', BAR * 7], ['EARLY', BAR * 7 + B * 2, { gold: true, size: 1.6 }], ['?', BAR * 7 + B * 3, { gold: true, size: 2.4 }]], cy, W * 0.12);
+  }
+  // ---- bars 8+: final drop end card with CA
+  if (t >= BAR * 8) {
+    const t0 = BAR * 8;
+    bg();
+    rays(cx, H * 0.27, t * 1.5, 0.08);
+    runeRing(cx, H * 0.27, W * 0.95, t * 1.3, 0.75);
+    coin(cx, H * 0.27, W * 0.11 * easeBack((t - t0) / 0.4) * (1 + 0.06 * Math.exp(-bp * 6)), (t - t0) * 2.4, 1.2, 'ᚱ');
+    shards(t, t0, cx, H * 0.27); flash(t, t0, 0.55); shockwave(t, t0, cx, H * 0.27);
+    ctx.save(); const tp = easeBack((t - t0 - 0.1) / 0.35); ctx.globalAlpha = clamp((t - t0) / 0.15);
+    ctx.font = `900 ${W * 0.16}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.translate(cx, H * 0.5); ctx.scale(0.7 + 0.3 * tp, 0.7 + 0.3 * tp);
+    ctx.fillStyle = goldFill(-80, 80); ctx.shadowColor = 'rgba(247,147,26,.7)'; ctx.shadowBlur = 40; ctx.fillText('$RUNE', 0, 0); ctx.restore();
+    small('RUNE / WBTC  ·  LIVE ON ETCHY', cx, H * 0.6, W * 0.032, '#d8d0e4', ease((t - t0 - 0.4) / 0.3), `800 ${W * 0.032}px ${DISPLAY}`);
+    // CA box
+    const cp = ease((t - t0 - B * 2) / 0.3);
+    ctx.save(); ctx.globalAlpha = cp;
+    const bw = W * 0.9, bh = W * 0.13, bx = cx - bw / 2, by = H * 0.65 + (1 - cp) * 30;
+    ctx.fillStyle = 'rgba(247,179,59,.09)'; ctx.strokeStyle = 'rgba(247,179,59,.75)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 22); ctx.fill(); ctx.stroke();
+    small('CA', bx + W * 0.04, by + bh * 0.3, W * 0.024, GOLD, 1, `900 ${W * 0.024}px ${DISPLAY}`, 'left');
+    ctx.font = `500 ${W * 0.031}px ${MONO}`; const mw = ctx.measureText(CA_ADDR).width;
+    const ms = Math.min(W * 0.031, W * 0.031 * (bw - W * 0.08) / mw);
+    small(CA_ADDR, cx, by + bh * 0.66, ms, INK, 1, `500 ${ms}px ${MONO}`);
+    ctx.restore();
+    // url pill
+    const p = ease((t - t0 - B * 4) / 0.35);
+    ctx.save(); ctx.globalAlpha = p;
+    const pw = W * 0.56, ph = W * 0.095, px = cx - pw / 2, py = H * 0.83 + (1 - p) * 30;
+    const g = ctx.createLinearGradient(px, py, px + pw, py + ph); g.addColorStop(0, '#ffe7a6'); g.addColorStop(0.45, GOLD); g.addColorStop(1, BTC);
+    ctx.fillStyle = g; ctx.shadowColor = 'rgba(247,160,40,.6)'; ctx.shadowBlur = 36 * (1 + Math.exp(-bp * 5));
+    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = '#140d02'; ctx.font = `800 ${W * 0.044}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('runerush.online', cx, py + ph / 2 + 2); ctx.restore();
+    small('Play free · 18+ · DYOR', cx, H * 0.965, W * 0.02, '#6c6580', ease((t - t0 - B * 6) / 0.4), `600 ${W * 0.02}px ${BODY}`);
+  }
+  ctx.restore();
+  const v = ctx.createRadialGradient(cx, cy, W * 0.35, cx, cy, W * 0.78);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.5)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  if (t > 19.4) { ctx.fillStyle = `rgba(0,0,0,${clamp((t - 19.4) / 0.6)})`; ctx.fillRect(0, 0, W, H); }
+}
+(window as any).hype = (t: number) => { hypeFrame(t); return canvas.toDataURL('image/jpeg', 0.92); };
+
 // ---------------------------------------------------------------- API for the capture script
 (window as any).ready = document.fonts.ready.then(() => Promise.all([
   document.fonts.load(`900 40px ${DISPLAY}`), document.fonts.load(`800 40px ${DISPLAY}`),
