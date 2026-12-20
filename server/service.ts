@@ -96,7 +96,8 @@ export function createService(db: DatabaseSync, chain: Chain, o: ServiceOptions)
 
     listOpen(viewer?: string) {
       const rows = db.prepare(`SELECT * FROM matches WHERE state IN ('open','reserved') ORDER BY CAST(stake AS INTEGER) DESC, created_at DESC LIMIT 100`).all() as unknown as MatchRow[];
-      return rows.map((m) => view(m, viewer));
+      // Duels below today's minimum were opened in an older stake token: hide them until they're refunded.
+      return rows.filter((m) => BigInt(m.stake) >= BigInt(o.minStake) * unit).map((m) => view(m, viewer));
     },
     listMine(wallet: string) {
       const rows = db.prepare(`SELECT * FROM matches WHERE creator = ? OR opponent = ? ORDER BY created_at DESC LIMIT 50`).all(wallet, wallet) as unknown as MatchRow[];
@@ -155,6 +156,7 @@ export function createService(db: DatabaseSync, chain: Chain, o: ServiceOptions)
       return tx(db, () => {
         const m = mustMatch(id);
         if (m.creator === wallet) throw new HttpError(400, "You can't join your own challenge");
+        if (BigInt(m.stake) < BigInt(o.minStake) * unit) throw new HttpError(409, 'This duel was opened in an older token and is being refunded');
         const t = now();
         const reservedExpired = m.state === 'reserved' && (m.reserved_at ?? 0) + o.reserveTtlMs < t && !hasDeposit(m.id, m.opponent!);
         if (m.state === 'reserved' && m.opponent === wallet) return view(m, wallet);
