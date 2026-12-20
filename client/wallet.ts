@@ -93,6 +93,10 @@ export async function stake(cfg: Config, matchId: string, onStatus: (s: string) 
     await api(`/api/matches/${matchId}/stake-ewallet`, {});
     return;
   }
+  const pendingKey = `rr_stake_${matchId}`;
+  let pendingSig = '';
+  try { pendingSig = localStorage.getItem(pendingKey) ?? ''; } catch {}
+  if (pendingSig) { onStatus('Finishing your earlier stake…'); await confirmStake(matchId, pendingSig, pendingKey); return; }
   const { wallet, account } = await ensureActive();
   const { tx } = await api<{ tx: string }>(`/api/matches/${matchId}/deposit-tx`, {});
   const bytes = Uint8Array.from(atob(tx), (c) => c.charCodeAt(0));
@@ -108,12 +112,22 @@ export async function stake(cfg: Config, matchId: string, onStatus: (s: string) 
     const { Connection } = await import('@solana/web3.js');
     sig = await new Connection(cfg.rpcUrl, 'confirmed').sendRawTransaction(out.signedTransaction);
   }
+  try { localStorage.setItem(pendingKey, sig); } catch {}
   onStatus('Stake sent, confirming on-chain…');
-  for (let i = 0; i < 30; i++) {
-    try { await api(`/api/matches/${matchId}/deposit`, { signature: sig }); return; }
-    catch (e) { if (e instanceof ApiError && e.status === 425) { await new Promise((r) => setTimeout(r, 2000)); continue; } throw e; }
+  await confirmStake(matchId, sig, pendingKey);
+}
+
+async function confirmStake(matchId: string, sig: string, pendingKey: string) {
+  for (let i = 0; i < 45; i++) {
+    try { await api(`/api/matches/${matchId}/deposit`, { signature: sig }); try { localStorage.removeItem(pendingKey); } catch {} return; }
+    catch (e) {
+      if (e instanceof ApiError && (e.status === 425 || e.status >= 500)) { await new Promise((r) => setTimeout(r, 2000)); continue; }
+      if (e instanceof ApiError && e.status === 409 && /already used/.test(e.message)) { try { localStorage.removeItem(pendingKey); } catch {} return; }
+      if (e instanceof ApiError && e.status === 400) { try { localStorage.removeItem(pendingKey); } catch {} }
+      throw e;
+    }
   }
-  throw new Error('Your stake is still confirming. Refresh in a minute; it is safe.');
+  throw new Error('Your stake is still confirming. Refresh this page in a minute and press Stake again: it will finish the same payment, not charge you twice.');
 }
 
 export async function disconnect() {

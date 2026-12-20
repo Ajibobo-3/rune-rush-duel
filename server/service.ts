@@ -175,7 +175,9 @@ export function createService(db: DatabaseSync, chain: Chain, o: ServiceOptions)
       if (typeof signature !== 'string' || signature.length < 8 || signature.length > 128) throw new HttpError(400, 'Bad signature');
       const m0 = mustMatch(id);
       if (db.prepare('SELECT 1 FROM deposits WHERE signature = ?').get(signature)) throw new HttpError(409, 'Deposit already used');
-      const v = await chain.verifyDeposit(signature, wallet, BigInt(m0.stake), memoFor(m0.id));
+      let v;
+      try { v = await chain.verifyDeposit(signature, wallet, BigInt(m0.stake), memoFor(m0.id)); }
+      catch (e) { console.warn('[deposit] RPC error, will retry:', (e as Error).message); throw new HttpError(425, 'Still confirming your stake on Solana…'); }
       if (!v.ok) throw new HttpError(v.retryable ? 425 : 400, v.reason);
       const status = tx(db, () => {
         if (db.prepare('SELECT 1 FROM deposits WHERE signature = ?').get(signature)) throw new HttpError(409, 'Deposit already used');
