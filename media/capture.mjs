@@ -14,6 +14,8 @@ if (mode === 'stills') {
 } else if (mode === 'images') {
   save('/home/claude/media/rune-rush-profile.png', await p.evaluate(() => window.avatar()));
   save('/home/claude/media/rune-rush-banner.png', await p.evaluate(() => window.banner()));
+} else if (mode === 'cover') {
+  save('/home/claude/media/rune-rush-article-cover.png', await p.evaluate(() => window.cover()));
 } else if (mode === 'video') {
   await p.evaluate(() => window.setupVideo(1080));
   const ff = spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-',

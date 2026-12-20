@@ -448,6 +448,58 @@ function banner() {
   ctx.fillText('1v1 skill duels on Solana  ·  runerush.online', lx, H * 0.74);
 }
 
+function articleCover() {
+  W = 2500; H = 1000; canvas.width = W; canvas.height = H;
+  bg();
+  const cx = W * 0.5, cy = H * 0.44;
+  let g = ctx.createRadialGradient(cx, cy, 0, cx, cy, H * 1.1);
+  g.addColorStop(0, 'rgba(247,147,26,.32)'); g.addColorStop(0.45, 'rgba(155,107,255,.10)'); g.addColorStop(1, 'rgba(7,6,10,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // warp streaks radiating from the coin
+  const r0 = rand(21);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 260; i++) {
+    const a = r0() * Math.PI * 2, d0 = H * (0.25 + r0() * 0.9), len = H * (0.05 + r0() * 0.25);
+    ctx.strokeStyle = r0() > 0.75 ? `rgba(155,107,255,${0.15 + r0() * 0.4})` : `rgba(255,${180 + r0() * 60},90,${0.12 + r0() * 0.45})`;
+    ctx.lineWidth = 1 + r0() * 2.5;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * d0, cy + Math.sin(a) * d0 * 0.75); ctx.lineTo(cx + Math.cos(a) * (d0 + len), cy + Math.sin(a) * (d0 + len) * 0.75); ctx.stroke();
+  }
+  // perspective floor
+  ctx.strokeStyle = 'rgba(247,179,59,.12)'; ctx.lineWidth = 2;
+  const hy = H * 0.62;
+  ctx.beginPath(); for (let i = -30; i <= 30; i++) { ctx.moveTo(cx + i * 12, hy); ctx.lineTo(cx + i * W * 0.06, H + 40); } ctx.stroke();
+  for (let i = 1; i < 10; i++) { const z = i / 10, y = hy + (H - hy + 40) * z * z; ctx.globalAlpha = z; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+  // sigil ring behind the coin
+  ctx.save(); ctx.strokeStyle = 'rgba(247,179,59,.55)'; ctx.lineWidth = 3; ctx.shadowColor = BTC; ctx.shadowBlur = 24;
+  const rr = H * 0.3;
+  ctx.beginPath(); ctx.arc(cx, cy, rr * 1.12, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); for (let k = 0; k <= 12; k++) { const a = ((k * 5) % 12 / 12) * Math.PI * 2 - Math.PI / 2; const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
+  ctx.font = `${H * 0.06}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,214,140,.95)';
+  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2 - Math.PI / 2; ctx.fillText(GLYPHS[(k * 3) % GLYPHS.length], cx + Math.cos(a) * rr * 1.26, cy + Math.sin(a) * rr * 1.26); }
+  ctx.restore();
+  coin(cx, cy, H * 0.17, 0.3, 1.1);
+  // YOU vs RIVAL tags either side
+  for (const [x, name, col] of [[W * 0.2, 'YOU', TEAL], [W * 0.8, 'RIVAL', VIOLET]] as const) {
+    ctx.save(); ctx.globalAlpha = 0.9;
+    ctx.fillStyle = 'rgba(255,255,255,.04)'; ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.shadowColor = col; ctx.shadowBlur = 20;
+    ctx.beginPath(); ctx.roundRect(x - H * 0.15, cy - H * 0.07, H * 0.3, H * 0.14, H * 0.07); ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = 0; ctx.fillStyle = col; ctx.font = `800 ${H * 0.06}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(name, x, cy + 3); ctx.restore();
+  }
+  // title
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `900 ${H * 0.085}px ${DISPLAY}`; ctx.fillStyle = INK; ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 30;
+  ctx.fillText('TWO PLAYERS. ONE COURSE.', cx, H * 0.86);
+  ctx.font = `900 ${H * 0.07}px ${DISPLAY}`; ctx.fillStyle = goldFill(H * 0.88, H * 0.96); ctx.shadowColor = 'rgba(247,147,26,.5)';
+  ctx.fillText('WINNER TAKES THE POT.', cx, H * 0.955);
+  ctx.shadowBlur = 0;
+  // small brand mark top-left
+  ctx.textAlign = 'left'; ctx.font = `800 ${H * 0.04}px ${DISPLAY}`; ctx.fillStyle = INK; ctx.fillText('RUNE', W * 0.04, H * 0.09);
+  const rw = ctx.measureText('RUNE').width; ctx.fillStyle = GOLD; ctx.fillText('RUSH', W * 0.04 + rw, H * 0.09);
+  ctx.textAlign = 'right'; ctx.font = `600 ${H * 0.032}px ${BODY}`; ctx.fillStyle = '#cfc6dd'; ctx.fillText('runerush.online', W * 0.96, H * 0.09);
+}
+
 // ---------------------------------------------------------------- API for the capture script
 (window as any).ready = document.fonts.ready.then(() => Promise.all([
   document.fonts.load(`900 40px ${DISPLAY}`), document.fonts.load(`800 40px ${DISPLAY}`),
@@ -457,3 +509,4 @@ function banner() {
 (window as any).frame = (t: number) => { videoFrame(t); return canvas.toDataURL('image/jpeg', 0.92); };
 (window as any).avatar = () => { avatar(); return canvas.toDataURL('image/png'); };
 (window as any).banner = () => { banner(); return canvas.toDataURL('image/png'); };
+(window as any).cover = () => { articleCover(); return canvas.toDataURL('image/png'); };
