@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Rune Rush Duel · Stake ETCHY. Outplay. Take the pot.</title>
+  <meta name="description" content="1v1 skill duels on Solana. Stake ETCHY, run the same rune course as your rival, highest score takes the pot." />
+  <meta name="theme-color" content="#07060a" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%23f7931a'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='%2307060a' font-family='serif'>ᚱ</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;800;900&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="grain" aria-hidden="true"></div>
+  <header class="nav">
+    <a class="brand" href="#/"><span class="brand-mark">ᚱ</span><span>RUNE<b>RUSH</b></span></a>
+    <nav class="nav-links">
+      <a href="#/arena" data-nav="arena">Arena</a>
+      <a href="#/me" data-nav="me">My duels</a>
+      <a href="#/how" data-nav="how">How it works</a>
+    </nav>
+    <div class="nav-right">
+      <span id="net-badge" class="net-badge"></span>
+      <button id="wallet-btn" class="btn btn-gold btn-sm">Connect wallet</button>
+    </div>
+  </header>
+  <main id="app"></main>
+  <div id="toast-root"></div>
+  <div id="modal-root"></div>
+  <script type="module" src="/client/main.ts"></script>
+</body>
+</html>
