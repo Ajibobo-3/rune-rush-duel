@@ -182,7 +182,7 @@ async function home() {
         <a class="btn btn-gold" href="#/arena">Enter the arena →</a>
         <a class="btn btn-ghost" href="#/practice">Free practice run</a>
       </div>
-      <div class="ca-chip"><span class="ca-tag">$RUSH CA</span><code>ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH</code><button class="ca-copy" data-ca="ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH">Copy</button></div>
+      <div class="ca-chip"><span class="ca-tag">$RUNE CA</span><code>ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH</code><button class="ca-copy" data-ca="ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH">Copy</button></div>
     </div>
     <div class="scroll-cue">SCROLL</div>
   </section>
@@ -285,7 +285,7 @@ function countUp(el: HTMLElement, target: string, withSym: boolean) {
 function footer() {
   return `<footer class="big">
     <div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">ᚱ</span><span>RUNE<b>RUSH</b></span></div>
-    Skill duels for the Etchy community. Not affiliated with or endorsed by Etchy unless stated.<div class="ca-chip"><span class="ca-tag">$RUSH CA</span><code>ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH</code><button class="ca-copy" data-ca="ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH">Copy</button></div>${cfg ? `<br><span class="addr">Stake token: ${esc(cfg.mint)}</span>` : ''}</div>
+    Skill duels for the Etchy community. Not affiliated with or endorsed by Etchy unless stated.<div class="ca-chip"><span class="ca-tag">$RUNE CA</span><code>ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH</code><button class="ca-copy" data-ca="ECdhfYmdaVcAN6H3NCkWMYkf6EZvs6XeEpcXF7SMETCH">Copy</button></div>${cfg ? `<br><span class="addr">Stake token: ${esc(cfg.mint)}</span>` : ''}</div>
     <div class="col"><h4>Play</h4><a href="#/arena">Arena</a><a href="#/practice">Practice</a><a href="#/me">My duels</a></div>
     <div class="col"><h4>Learn</h4><a href="#/rules">Rules &amp; fair play</a><a href="#/leaderboard">Leaderboard</a><a href="#/welcome">Replay intro</a></div>
     <div><b style="color:var(--muted)">Play responsibly.</b> 18+ only. Staking can lose you money; only stake what you can afford to lose. Wagering on games of skill is restricted in some regions, and it's your responsibility to check your local laws.</div>
