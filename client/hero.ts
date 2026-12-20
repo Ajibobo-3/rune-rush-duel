@@ -31,8 +31,8 @@ export function startHero(canvas: HTMLCanvasElement): () => void {
     cmx += (mx - cmx) * 0.04; cmy += (my - cmy) * 0.04;
     ctx.clearRect(0, 0, w, h);
     const wide = w > 980;
-    const cx = (wide ? w * 0.72 : w / 2) + cmx * 40, cy = h * (wide ? 0.5 : 0.42) + cmy * 30;
-    const R = wide ? Math.min(w * 0.62, h * 1.25) : Math.min(w, h * 1.4);
+    const cx = (wide ? w * 0.78 : w / 2) + cmx * 40, cy = h * (wide ? 0.5 : 0.42) + cmy * 30;
+    const R = wide ? Math.min(w * 0.5, h * 1.1) : Math.min(w, h * 1.4);
     ctx.globalAlpha = 1;
 
     // backdrop glow
