@@ -7,7 +7,7 @@ import bs58 from 'bs58';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export async function bootstrapDevnet(rpcUrl: string, dataDir: string): Promise<{ vaultSecret: string; mint: string }> {
+export async function bootstrapDevnet(rpcUrl: string, dataDir: string, onWaiting?: (vault: string) => void): Promise<{ vaultSecret: string; mint: string }> {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, 'devnet-setup.json');
   const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as { vaultSecret: string; mint?: string } : null;
@@ -17,17 +17,15 @@ export async function bootstrapDevnet(rpcUrl: string, dataDir: string): Promise<
   const conn = new Connection(rpcUrl, 'confirmed');
   console.log(`[devnet] vault ${vault.publicKey.toBase58()}`);
 
-  let sol = await conn.getBalance(vault.publicKey);
-  for (let i = 0; sol < 0.5 * LAMPORTS_PER_SOL && i < 4; i++) {
-    try {
-      const sig = await conn.requestAirdrop(vault.publicKey, LAMPORTS_PER_SOL);
-      await conn.confirmTransaction(sig, 'confirmed');
-    } catch (e) { console.warn('[devnet] airdrop failed:', (e as Error).message); await new Promise((r) => setTimeout(r, 4000)); }
-    sol = await conn.getBalance(vault.publicKey);
+  let sol = await conn.getBalance(vault.publicKey).catch(() => 0);
+  try { if (sol < 0.5 * LAMPORTS_PER_SOL) await conn.confirmTransaction(await conn.requestAirdrop(vault.publicKey, LAMPORTS_PER_SOL), 'confirmed'); } catch { /* public faucet is often closed */ }
+  // Wait (without crashing) until someone funds the vault with devnet SOL.
+  for (let i = 0; (sol = await conn.getBalance(vault.publicKey).catch(() => 0)) < 0.05 * LAMPORTS_PER_SOL; i++) {
+    if (i % 6 === 0) console.log(`[devnet] waiting for devnet SOL. Send some to ${vault.publicKey.toBase58()} at https://faucet.solana.com`);
+    onWaiting?.(vault.publicKey.toBase58());
+    await new Promise((r) => setTimeout(r, 10_000));
   }
-  if (sol < 0.05 * LAMPORTS_PER_SOL) {
-    throw new Error(`[devnet] The vault needs devnet SOL. Send some to ${vault.publicKey.toBase58()} at https://faucet.solana.com, then restart.`);
-  }
+  console.log(`[devnet] vault funded: ${sol / LAMPORTS_PER_SOL} SOL`);
   let mint = saved?.mint;
   if (!mint) {
     mint = (await createMint(conn, vault, vault.publicKey, null, 6)).toBase58();

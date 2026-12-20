@@ -186,7 +186,13 @@ async function main() {
   const db = openDb(config.dbPath);
   let mint = config.stakeMint, vaultSecret = config.vaultSecret;
   if (config.chainMode === 'solana' && isTestNet && (!mint || !vaultSecret)) {
-    const b = await bootstrapDevnet(config.rpcUrl, config.dataDir);
+    // Answer requests with a clear "starting up" message while the devnet vault gets funded.
+    let waitingFor = '';
+    const holding = express();
+    holding.use((_req, res) => { res.status(503).json({ error: waitingFor ? `Game server is starting: waiting for devnet SOL in the vault (${waitingFor}).` : 'Game server is starting up. Try again in a minute.' }); });
+    const holdServer = holding.listen(config.port);
+    const b = await bootstrapDevnet(config.rpcUrl, config.dataDir, (v) => { waitingFor = v; });
+    await new Promise<void>((r) => holdServer.close(() => r()));
     mint = mint || b.mint; vaultSecret = vaultSecret || b.vaultSecret;
   }
   const chain: Chain = config.chainMode === 'solana'
