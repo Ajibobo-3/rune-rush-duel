@@ -20,7 +20,9 @@
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.15",
+    "@solana/wallet-standard-features": "^1.5.0",
     "@solana/web3.js": "^1.99.0",
+    "@wallet-standard/app": "^1.1.1",
     "bs58": "^6.0.0",
     "buffer": "^6.0.3",
     "dotenv": "^18.0.10",

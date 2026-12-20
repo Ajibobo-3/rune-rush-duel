@@ -1,60 +1,123 @@
-import { api, session, type Config } from './api.js';
+// Wallet connections: any Solana wallet that implements the Wallet Standard
+// (Phantom, MetaMask, Solflare, Backpack...) plus email accounts with a
+// built-in e-wallet created by the server.
+import { getWallets } from '@wallet-standard/app';
+import type { Wallet, WalletAccount } from '@wallet-standard/base';
+import { api, session, ApiError, type Config } from './api.js';
 
-interface Provider {
-  publicKey?: { toString(): string } | null;
-  connect(): Promise<{ publicKey: { toString(): string } } | void>;
-  disconnect?(): Promise<void>;
-  signMessage(msg: Uint8Array, enc?: string): Promise<{ signature: Uint8Array } | Uint8Array>;
-  signAndSendTransaction?(tx: unknown): Promise<{ signature: string }>;
-  signTransaction?(tx: unknown): Promise<any>;
+export interface WalletOption { name: string; icon: string; wallet: Wallet | null; installUrl?: string }
+
+const KNOWN = [
+  { name: 'Phantom', installUrl: 'https://phantom.com/download' },
+  { name: 'MetaMask', installUrl: 'https://metamask.io/download' },
+];
+
+function isSolanaWallet(w: Wallet) {
+  const f = w.features as Record<string, unknown>;
+  return 'standard:connect' in f && ('solana:signAndSendTransaction' in f || 'solana:signTransaction' in f)
+    && 'solana:signMessage' in f && w.chains.some((c) => c.startsWith('solana:'));
 }
 
-export function getProvider(): Provider | null {
-  const w = window as any;
-  return w.phantom?.solana ?? w.solflare ?? w.backpack ?? w.solana ?? null;
+export function listWallets(): WalletOption[] {
+  const found = getWallets().get().filter(isSolanaWallet);
+  const opts: WalletOption[] = found.map((w) => ({ name: w.name, icon: w.icon, wallet: w }));
+  for (const k of KNOWN) {
+    if (!opts.some((o) => o.name.toLowerCase().includes(k.name.toLowerCase()))) opts.push({ name: k.name, icon: '', wallet: null, installUrl: k.installUrl });
+  }
+  // Phantom and MetaMask first
+  const rank = (n: string) => (/phantom/i.test(n) ? 0 : /metamask/i.test(n) ? 1 : 2);
+  return opts.sort((a, b) => rank(a.name) - rank(b.name));
 }
 
-async function b58(bytes: Uint8Array) { const { default: bs58 } = await import('bs58'); return bs58.encode(bytes); }
+/** Calls back when a wallet extension registers after page load. */
+export function onWalletsChanged(cb: () => void): () => void {
+  const w = getWallets();
+  const a = w.on('register', cb), b = w.on('unregister', cb);
+  return () => { a(); b(); };
+}
 
-function randomAddress(): Promise<string> { return b58(crypto.getRandomValues(new Uint8Array(32))); }
+let active: { wallet: Wallet; account: WalletAccount } | null = null;
 
-/** Connect a wallet and sign in. In demo (mock) mode, creates a throwaway demo identity. */
-export async function signIn(cfg: Config): Promise<string> {
-  if (cfg.mode === 'mock') {
-    const demo = session.wallet || (await randomAddress());
-    const r = await api<{ token: string; wallet: string }>('/api/auth/dev', { wallet: demo });
-    session.set(r.token, r.wallet);
-    return r.wallet;
-  }
-  const p = getProvider();
-  if (!p) {
-    window.open('https://phantom.app/', '_blank');
-    throw new Error('No Solana wallet found. Install Phantom or Solflare, then reload.');
-  }
-  const c = await p.connect();
-  const address = (c && 'publicKey' in c ? c.publicKey : p.publicKey)!.toString();
-  const { message } = await api<{ message: string }>('/api/auth/nonce', { wallet: address });
-  const signed = await p.signMessage(new TextEncoder().encode(message), 'utf8');
-  const sigBytes = signed instanceof Uint8Array ? signed : signed.signature;
-  const r = await api<{ token: string; wallet: string }>('/api/auth/verify', { wallet: address, signature: await b58(sigBytes) });
-  session.set(r.token, r.wallet);
+const bs58 = async () => (await import('bs58')).default;
+const chainFor = (cfg: Config) => (cfg.cluster === 'mainnet-beta' ? 'solana:mainnet' : `solana:${cfg.cluster}`);
+
+async function connect(wallet: Wallet, silent = false): Promise<WalletAccount> {
+  const f = wallet.features as any;
+  const res = await f['standard:connect'].connect(silent ? { silent: true } : undefined);
+  const accounts: readonly WalletAccount[] = res?.accounts?.length ? res.accounts : wallet.accounts;
+  const acc = accounts.find((a) => a.chains.some((c) => c.startsWith('solana:'))) ?? accounts[0];
+  if (!acc) throw new Error(`${wallet.name} didn't share a Solana account`);
+  active = { wallet, account: acc };
+  return acc;
+}
+
+/** Connect an external wallet and prove ownership by signing a free message. */
+export async function signInWithWallet(opt: WalletOption): Promise<string> {
+  if (!opt.wallet) { window.open(opt.installUrl, '_blank', 'noopener'); throw new Error(`${opt.name} isn't installed in this browser. Install it, then reload this page.`); }
+  const acc = await connect(opt.wallet);
+  const { message } = await api<{ message: string }>('/api/auth/nonce', { wallet: acc.address });
+  const f = opt.wallet.features as any;
+  const [out] = await f['solana:signMessage'].signMessage({ account: acc, message: new TextEncoder().encode(message) });
+  const r = await api<{ token: string; wallet: string }>('/api/auth/verify', { wallet: acc.address, signature: (await bs58()).encode(out.signature) });
+  session.set(r.token, r.wallet, 'external', '', opt.wallet.name);
   return r.wallet;
 }
 
-/** Ask the wallet to send the stake to the vault. Returns the transaction signature. */
-export async function sendStake(cfg: Config, matchId: string): Promise<string> {
-  if (cfg.mode === 'mock') return 'mock:' + (await randomAddress());
-  await import('./polyfill.js');
-  const { Transaction, Connection } = await import('@solana/web3.js');
-  const { tx } = await api<{ tx: string }>(`/api/matches/${matchId}/deposit-tx`, {});
-  const t = Transaction.from(Uint8Array.from(atob(tx), (c) => c.charCodeAt(0)));
-  const p = getProvider();
-  if (!p) throw new Error('Wallet not found');
-  if (p.signAndSendTransaction) {
-    const { signature } = await p.signAndSendTransaction(t);
-    return signature;
+export async function signUpEmail(email: string, password: string) {
+  const r = await api<{ token: string; wallet: string; email: string }>('/api/auth/signup', { email, password });
+  session.set(r.token, r.wallet, 'ewallet', r.email);
+  return r.wallet;
+}
+export async function logInEmail(email: string, password: string) {
+  const r = await api<{ token: string; wallet: string; email: string }>('/api/auth/login', { email, password });
+  session.set(r.token, r.wallet, 'ewallet', r.email);
+  return r.wallet;
+}
+
+/** Re-attach to the external wallet after a page reload. */
+async function ensureActive(): Promise<{ wallet: Wallet; account: WalletAccount }> {
+  if (active && active.account.address === session.wallet) return active;
+  const w = getWallets().get().filter(isSolanaWallet).find((x) => x.name === session.walletName)
+    ?? getWallets().get().filter(isSolanaWallet).find((x) => x.accounts.some((a) => a.address === session.wallet));
+  if (!w) throw new Error(`Open ${session.walletName || 'your wallet'} to continue. It isn't available in this browser right now.`);
+  let acc: WalletAccount;
+  try { acc = await connect(w, true); } catch { acc = await connect(w); }
+  if (acc.address !== session.wallet) throw new Error(`Switch ${w.name} to the account you signed in with (${session.wallet.slice(0, 4)}…${session.wallet.slice(-4)}).`);
+  return active!;
+}
+
+/** Stake on a duel. E-wallet: the server signs. External wallet: the wallet signs and sends. Resolves when the stake is confirmed. */
+export async function stake(cfg: Config, matchId: string, onStatus: (s: string) => void): Promise<void> {
+  if (session.kind === 'ewallet') {
+    onStatus('Sending your stake from your e-wallet…');
+    await api(`/api/matches/${matchId}/stake-ewallet`, {});
+    return;
   }
-  const signed = await p.signTransaction!(t);
-  const conn = new Connection(cfg.rpcUrl, 'confirmed');
-  return conn.sendRawTransaction(signed.serialize());
+  const { wallet, account } = await ensureActive();
+  const { tx } = await api<{ tx: string }>(`/api/matches/${matchId}/deposit-tx`, {});
+  const bytes = Uint8Array.from(atob(tx), (c) => c.charCodeAt(0));
+  onStatus(`Approve the stake in ${wallet.name}…`);
+  const f = wallet.features as any;
+  let sig: string;
+  if (f['solana:signAndSendTransaction']) {
+    const [out] = await f['solana:signAndSendTransaction'].signAndSendTransaction({ account, chain: chainFor(cfg), transaction: bytes });
+    sig = (await bs58()).encode(out.signature);
+  } else {
+    const [out] = await f['solana:signTransaction'].signTransaction({ account, chain: chainFor(cfg), transaction: bytes });
+    await import('./polyfill.js');
+    const { Connection } = await import('@solana/web3.js');
+    sig = await new Connection(cfg.rpcUrl, 'confirmed').sendRawTransaction(out.signedTransaction);
+  }
+  onStatus('Stake sent, confirming on-chain…');
+  for (let i = 0; i < 30; i++) {
+    try { await api(`/api/matches/${matchId}/deposit`, { signature: sig }); return; }
+    catch (e) { if (e instanceof ApiError && e.status === 425) { await new Promise((r) => setTimeout(r, 2000)); continue; } throw e; }
+  }
+  throw new Error('Your stake is still confirming. Refresh in a minute; it is safe.');
+}
+
+export async function disconnect() {
+  try { const f = active?.wallet.features as any; await f?.['standard:disconnect']?.disconnect(); } catch {}
+  active = null;
+  session.clear();
 }

@@ -4,7 +4,7 @@ import {
 } from '@solana/web3.js';
 import {
   TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction,
-  createTransferCheckedInstruction, getAssociatedTokenAddressSync, getMint,
+  createTransferCheckedInstruction, createMintToInstruction, getAssociatedTokenAddressSync, getMint,
 } from '@solana/spl-token';
 import bs58 from 'bs58';
 import { randomBytes } from 'node:crypto';
@@ -25,6 +25,11 @@ export interface Chain {
   preparePayout(to: string, amount: bigint): Promise<PreparedPayout>;
   broadcast(rawTx: string): Promise<void>;
   checkSignature(sig: string, lastValidBlockHeight: number): Promise<SigStatus>;
+  /** Move tokens out of a custodial (e-wallet) account. The vault pays the network fee. Returns the confirmed signature. */
+  custodialTransfer(from: Keypair, to: string, amount: bigint, memo?: string): Promise<string>;
+  tokenBalance(owner: string): Promise<bigint>;
+  /** Test networks only: mint test tokens to a wallet. */
+  faucet?(owner: string, amount: bigint): Promise<string>;
 }
 
 export function parseSecret(secret: string): Keypair {
@@ -35,7 +40,7 @@ export function parseSecret(secret: string): Keypair {
 
 // ---------------------------------------------------------------- Solana
 export async function createSolanaChain(opts: {
-  rpcUrl: string; mint: string; vaultSecret: string; maxDepositAgeMs: number;
+  rpcUrl: string; mint: string; vaultSecret: string; maxDepositAgeMs: number; allowFaucet?: boolean;
 }): Promise<Chain> {
   const conn = new Connection(opts.rpcUrl, 'confirmed');
   const vault = parseSecret(opts.vaultSecret);
@@ -122,6 +127,43 @@ export async function createSolanaChain(opts: {
       await conn.sendRawTransaction(Buffer.from(rawTx, 'base64'), { skipPreflight: false, maxRetries: 5 });
     },
 
+    async custodialTransfer(from, to, amount, memo) {
+      const toOwner = new PublicKey(to);
+      const src = getAssociatedTokenAddressSync(mint, from.publicKey, false, programId);
+      const dest = getAssociatedTokenAddressSync(mint, toOwner, true, programId);
+      const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+      const t = new Transaction({ feePayer: vault.publicKey, blockhash, lastValidBlockHeight });
+      t.add(priorityFee);
+      if (!toOwner.equals(vault.publicKey)) t.add(createAssociatedTokenAccountIdempotentInstruction(vault.publicKey, dest, toOwner, mint, programId));
+      t.add(createTransferCheckedInstruction(src, mint, dest, from.publicKey, amount, decimals, [], programId));
+      if (memo) t.add(new TransactionInstruction({ programId: MEMO_PROGRAM_ID, keys: [{ pubkey: from.publicKey, isSigner: true, isWritable: false }], data: Buffer.from(memo, 'utf8') }));
+      t.sign(vault, from);
+      const sig = await conn.sendRawTransaction(t.serialize(), { maxRetries: 5 });
+      const res = await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
+      if (res.value.err) throw new Error('Transfer failed on-chain');
+      return sig;
+    },
+
+    async tokenBalance(owner) {
+      const ata = getAssociatedTokenAddressSync(mint, new PublicKey(owner), true, programId);
+      try { const b = await conn.getTokenAccountBalance(ata, 'confirmed'); return BigInt(b.value.amount); } catch { return 0n; }
+    },
+
+    ...(opts.allowFaucet ? {
+      async faucet(owner: string, amount: bigint) {
+        const ownerPk = new PublicKey(owner);
+        const ata = getAssociatedTokenAddressSync(mint, ownerPk, true, programId);
+        const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+        const t = new Transaction({ feePayer: vault.publicKey, blockhash, lastValidBlockHeight });
+        t.add(createAssociatedTokenAccountIdempotentInstruction(vault.publicKey, ata, ownerPk, mint, programId));
+        t.add(createMintToInstruction(mint, ata, vault.publicKey, amount, [], programId));
+        t.sign(vault);
+        const sig = await conn.sendRawTransaction(t.serialize(), { maxRetries: 5 });
+        await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
+        return sig;
+      },
+    } : {}),
+
     async checkSignature(sig, lastValidBlockHeight) {
       const { value } = await conn.getSignatureStatuses([sig], { searchTransactionHistory: true });
       const st = value[0];
@@ -143,6 +185,8 @@ export function createMockChain(): Chain & { sent: { to: string; amount: bigint 
   const prepared = new Map<string, { to: string; amount: bigint }>();
   const landed = new Set<string>();
   const sent: { to: string; amount: bigint }[] = [];
+  const balances = new Map<string, bigint>();
+  const bal = (w: string) => balances.get(w) ?? 0n;
   return {
     mode: 'mock',
     mint: 'MockMint1111111111111111111111111111111111',
@@ -160,9 +204,17 @@ export function createMockChain(): Chain & { sent: { to: string; amount: bigint 
     },
     async broadcast(rawTx) {
       const p = prepared.get(rawTx);
-      if (p && !landed.has(rawTx)) { landed.add(rawTx); sent.push(p); }
+      if (p && !landed.has(rawTx)) { landed.add(rawTx); sent.push(p); balances.set(p.to, bal(p.to) + p.amount); }
     },
     async checkSignature(sig) { return landed.has(sig) ? 'confirmed' : 'pending'; },
+    async custodialTransfer(from, to, amount) {
+      const w = from.publicKey.toBase58();
+      if (bal(w) < amount) throw new Error('Not enough tokens in your e-wallet');
+      balances.set(w, bal(w) - amount); balances.set(to, bal(to) + amount);
+      return 'mock:' + randomBytes(16).toString('hex');
+    },
+    async tokenBalance(owner) { return bal(owner); },
+    async faucet(owner, amount) { balances.set(owner, bal(owner) + amount); return 'mock:faucet'; },
   };
 }
 

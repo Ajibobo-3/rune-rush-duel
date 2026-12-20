@@ -5,7 +5,10 @@ import { join, resolve } from 'node:path';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
 import { PublicKey } from '@solana/web3.js';
-import { config } from './config.js';
+import { config, isTestNet } from './config.js';
+import { createAccounts, loadEncKey, type Accounts } from './accounts.js';
+import { bootstrapDevnet } from './bootstrap.js';
+import { join as pjoin } from 'node:path';
 import { openDb } from './db.js';
 import { createMockChain, createSolanaChain, type Chain } from './chain.js';
 import { createService, HttpError, type Service } from './service.js';
@@ -15,9 +18,11 @@ export function signInMessage(wallet: string, nonce: string) {
   return `Sign in to Rune Rush Duel\n\nWallet: ${wallet}\nNonce: ${nonce}\n\nThis signature is free and does not move any funds.`;
 }
 
-export function createApp(db: DatabaseSync, svc: Service, chainMode: 'mock' | 'solana', extra: { tokenSymbol: string; cluster: string; rpcUrl: string }) {
+export function createApp(db: DatabaseSync, svc: Service, chain: Chain, accounts: Accounts, extra: { tokenSymbol: string; cluster: string; rpcUrl: string }) {
+  const chainMode = chain.mode;
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', true);
   app.use(express.json({ limit: '64kb' }));
   if (config.corsOrigin) {
     app.use((req, res, next) => {
@@ -31,11 +36,11 @@ export function createApp(db: DatabaseSync, svc: Service, chainMode: 'mock' | 's
   // simple per-IP rate limit
   const hits = new Map<string, { n: number; reset: number }>();
   app.use('/api', (req, res, next) => {
-    const k = req.ip ?? 'x';
+    const k = String(req.headers['x-real-ip'] ?? req.ip ?? 'x');
     const t = Date.now();
     const h = hits.get(k);
     if (!h || h.reset < t) hits.set(k, { n: 1, reset: t + 60_000 });
-    else if (++h.n > 240) return void res.status(429).json({ error: 'Too many requests' });
+    else if (++h.n > 600) return void res.status(429).json({ error: 'Too many requests' });
     next();
   });
 
@@ -50,6 +55,7 @@ export function createApp(db: DatabaseSync, svc: Service, chainMode: 'mock' | 's
     if (!w) throw new HttpError(401, 'Connect and sign in with your wallet');
     return w;
   };
+  const faucetLog = new Map<string, number>();
   const isWallet = (w: unknown): w is string => {
     try { return typeof w === 'string' && new PublicKey(w).toBase58() === w; } catch { return false; }
   };
@@ -60,7 +66,55 @@ export function createApp(db: DatabaseSync, svc: Service, chainMode: 'mock' | 's
   };
 
   app.get('/api/config', (_req, res) => {
-    res.json({ ...svc.config(), symbol: extra.tokenSymbol, cluster: extra.cluster, rpcUrl: extra.rpcUrl });
+    res.json({ ...svc.config(), symbol: extra.tokenSymbol, cluster: extra.cluster, rpcUrl: extra.rpcUrl, faucet: !!chain.faucet && (chainMode === 'mock' || isTestNet), faucetAmount: config.faucetAmount });
+  });
+
+  // ---- email accounts with a built-in e-wallet
+  app.post('/api/auth/signup', (req, res) => {
+    const u = accounts.signup(req.body?.email, req.body?.password);
+    res.json({ ...newSession(u.wallet), email: u.email, kind: 'ewallet' });
+  });
+  app.post('/api/auth/login', (req, res) => {
+    const u = accounts.login(req.body?.email, req.body?.password);
+    res.json({ ...newSession(u.wallet), email: u.email, kind: 'ewallet' });
+  });
+  app.get('/api/me', async (req, res) => {
+    const w = auth(req);
+    const u = accounts.byWallet(w);
+    const bal = await chain.tokenBalance(w).catch(() => 0n);
+    res.json({ wallet: w, kind: u ? 'ewallet' : 'external', email: u?.email ?? null, balance: bal.toString(), balanceUi: svc.toUi(bal),
+      faucetReadyAt: u?.last_faucet ? u.last_faucet + config.faucetCooldownMs : 0 });
+  });
+  app.post('/api/me/faucet', async (req, res) => {
+    const w = auth(req);
+    if (!chain.faucet || !(chainMode === 'mock' || isTestNet)) throw new HttpError(404, 'Test tokens are only available on the test network');
+    const u = accounts.byWallet(w);
+    const key = u ? `u${u.id}` : w;
+    const last = faucetLog.get(key) ?? u?.last_faucet ?? 0;
+    if (Date.now() - last < config.faucetCooldownMs) throw new HttpError(429, 'You already claimed test tokens recently. Try again later.');
+    const amount = BigInt(config.faucetAmount) * 10n ** BigInt(chain.decimals);
+    await chain.faucet(w, amount);
+    faucetLog.set(key, Date.now()); if (u) accounts.markFaucet(u.id);
+    res.json({ ok: true, amountUi: svc.toUi(amount) });
+  });
+  app.post('/api/me/withdraw', async (req, res) => {
+    const w = auth(req);
+    const u = accounts.verifyPassword(w, req.body?.password);
+    const to = req.body?.to;
+    if (!isWallet(to)) throw new HttpError(400, 'Enter a valid Solana address');
+    const amt = Number(req.body?.amount);
+    if (!Number.isFinite(amt) || amt <= 0) throw new HttpError(400, 'Enter an amount');
+    const base = BigInt(Math.round(amt * 100)) * 10n ** BigInt(chain.decimals) / 100n;
+    const bal = await chain.tokenBalance(w);
+    if (base > bal) throw new HttpError(400, `You only have ${svc.toUi(bal)} ${extra.tokenSymbol}`);
+    const sig = await chain.custodialTransfer(accounts.keypair(u), to, base);
+    res.json({ ok: true, signature: sig });
+  });
+  app.post('/api/matches/:id/stake-ewallet', async (req, res) => {
+    const w = auth(req);
+    const u = accounts.byWallet(w);
+    if (!u) throw new HttpError(400, 'This account uses an external wallet');
+    res.json(await svc.stakeFromEwallet(req.params.id, w, accounts.keypair(u)));
   });
   app.get('/api/stats', (_req, res) => res.json(svc.stats()));
   app.get('/api/leaderboard', (_req, res) => res.json(svc.leaderboard()));
@@ -130,11 +184,17 @@ export function createApp(db: DatabaseSync, svc: Service, chainMode: 'mock' | 's
 
 async function main() {
   const db = openDb(config.dbPath);
+  let mint = config.stakeMint, vaultSecret = config.vaultSecret;
+  if (config.chainMode === 'solana' && isTestNet && (!mint || !vaultSecret)) {
+    const b = await bootstrapDevnet(config.rpcUrl, config.dataDir);
+    mint = mint || b.mint; vaultSecret = vaultSecret || b.vaultSecret;
+  }
   const chain: Chain = config.chainMode === 'solana'
-    ? await createSolanaChain({ rpcUrl: config.rpcUrl, mint: config.stakeMint, vaultSecret: config.vaultSecret, maxDepositAgeMs: config.depositMaxAgeMs })
+    ? await createSolanaChain({ rpcUrl: config.rpcUrl, mint, vaultSecret, maxDepositAgeMs: config.depositMaxAgeMs, allowFaucet: isTestNet })
     : createMockChain();
+  const accounts = createAccounts(db, loadEncKey(config.walletEncKey, pjoin(config.dataDir, 'wallet-enc.key')));
   const svc = createService(db, chain, config);
-  const app = createApp(db, svc, chain.mode, { tokenSymbol: config.tokenSymbol, cluster: config.cluster, rpcUrl: config.rpcUrl });
+  const app = createApp(db, svc, chain, accounts, { tokenSymbol: config.tokenSymbol, cluster: config.cluster, rpcUrl: config.rpcUrl });
 
   let busy = false;
   setInterval(async () => {

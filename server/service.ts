@@ -194,6 +194,23 @@ export function createService(db: DatabaseSync, chain: Chain, o: ServiceOptions)
       return view(mustMatch(id), wallet);
     },
 
+    /** Stake from a built-in e-wallet: the server signs the transfer to the vault, then credits it like any deposit. */
+    async stakeFromEwallet(id: string, wallet: string, kp: import('@solana/web3.js').Keypair) {
+      const m = mustMatch(id);
+      const mine = (m.state === 'awaiting_deposit' && m.creator === wallet) || (m.state === 'reserved' && m.opponent === wallet);
+      if (!mine) throw new HttpError(409, 'Nothing to stake on this match right now');
+      const balance = await chain.tokenBalance(wallet);
+      if (balance < BigInt(m.stake)) throw new HttpError(400, `Not enough tokens. Your e-wallet has ${toUi(balance)}, this duel needs ${toUi(BigInt(m.stake))}.`);
+      let sig: string;
+      try { sig = await chain.custodialTransfer(kp, chain.vaultOwner, BigInt(m.stake), memoFor(m.id)); }
+      catch (e) { throw new HttpError(502, `Stake transfer failed: ${(e as Error).message}`); }
+      for (let i = 0; i < 10; i++) {
+        try { return await this.confirmDeposit(id, wallet, sig); }
+        catch (e) { if (e instanceof HttpError && e.status === 425) { await new Promise((r) => setTimeout(r, 1500)); continue; } throw e; }
+      }
+      throw new HttpError(504, 'Stake sent but still confirming. Refresh in a minute.');
+    },
+
     startRun(id: string, wallet: string) {
       return tx(db, () => {
         const m = mustMatch(id);

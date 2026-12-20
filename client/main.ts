@@ -1,6 +1,6 @@
 import './styles.css';
-import { api, session, ApiError, type Config, type Match, type Stats } from './api.js';
-import { signIn, sendStake } from './wallet.js';
+import { api, session, ApiError, type Config, type Match, type Stats, type Me } from './api.js';
+import { listWallets, onWalletsChanged, signInWithWallet, signUpEmail, logInEmail, stake as stakeTokens, disconnect } from './wallet.js';
 import { startHero } from './hero.js';
 import { runGame, drawSprite } from './gameview.js';
 import { playIntro } from './intro.js';
@@ -54,23 +54,119 @@ function ensureEligible(): Promise<boolean> {
   });
 }
 
+/** Opens the sign-in modal if needed. Resolves with the wallet address, or null if the person closes it. */
 async function requireWallet(): Promise<string | null> {
   if (session.token) return session.wallet;
-  if (!cfg) { toast('Game server is offline', true); return null; }
+  if (!cfg) { toast("The game server isn't reachable right now. Try again in a minute.", true); return null; }
   if (!(await ensureEligible())) return null;
-  try { const w = await signIn(cfg); renderWallet(); toast('Signed in'); return w; }
-  catch (e) { toast(errMsg(e), true); return null; }
+  return openSignIn();
+}
+
+function openSignIn(): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (w: string | null) => { if (settled) return; settled = true; stopWatch(); closeModal(); renderWallet(); if (w) { toast('Signed in ✓'); if (location.hash.startsWith('#/me')) route(); } resolve(w); };
+    const m = modal(`
+      <h3>Sign in to play</h3>
+      <p>Connect a Solana wallet, or create a free account and we'll make an e-wallet for you.</p>
+      <div class="wallet-list" id="wl"></div>
+      <div class="or"><span>or use email</span></div>
+      <div class="tabs"><button class="tab on" data-t="signup">Create account</button><button class="tab" data-t="login">Log in</button></div>
+      <form id="ef" class="eform">
+        <input id="em" type="email" autocomplete="email" placeholder="Email" required>
+        <input id="pw" type="password" autocomplete="new-password" placeholder="Password (8+ characters)" minlength="8" required>
+        <button class="btn btn-gold" style="width:100%" id="eb">Create account &amp; e-wallet</button>
+        <p class="fine" id="ehint">You get your own Solana wallet instantly. We keep its key encrypted on our server.</p>
+      </form>
+      <button class="link-btn" id="cancel">Cancel</button>`);
+    const bg = m; // backdrop click also cancels
+    bg.addEventListener('click', (e) => { if (e.target === bg) done(null); });
+    (m.querySelector('#cancel') as HTMLButtonElement).onclick = () => done(null);
+    const wl = m.querySelector('#wl')!;
+    const drawWallets = () => {
+      wl.innerHTML = listWallets().map((o, i) => `<button class="wallet-opt" data-i="${i}">
+        ${o.icon ? `<img src="${esc(o.icon)}" alt="">` : `<span class="wicon">${esc(o.name[0])}</span>`}
+        <span>${esc(o.name)}</span><small>${o.wallet ? 'Detected' : 'Install'}</small></button>`).join('');
+      const opts = listWallets();
+      wl.querySelectorAll<HTMLButtonElement>('.wallet-opt').forEach((b) => (b.onclick = async () => {
+        const o = opts[Number(b.dataset.i)];
+        b.disabled = true; b.querySelector('small')!.textContent = o.wallet ? 'Check your wallet…' : 'Opening…';
+        try { done(await signInWithWallet(o)); }
+        catch (e) { toast(errMsg(e), true); b.disabled = false; b.querySelector('small')!.textContent = o.wallet ? 'Detected' : 'Install'; }
+      }));
+    };
+    drawWallets();
+    const stopWatch = onWalletsChanged(drawWallets);
+    let mode: 'signup' | 'login' = 'signup';
+    const eb = m.querySelector('#eb') as HTMLButtonElement, pw = m.querySelector('#pw') as HTMLInputElement;
+    m.querySelectorAll<HTMLButtonElement>('.tab').forEach((t) => (t.onclick = () => {
+      mode = t.dataset.t as typeof mode;
+      m.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
+      eb.textContent = mode === 'signup' ? 'Create account & e-wallet' : 'Log in';
+      pw.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+      (m.querySelector('#ehint') as HTMLElement).style.display = mode === 'signup' ? '' : 'none';
+    }));
+    (m.querySelector('#ef') as HTMLFormElement).onsubmit = async (e) => {
+      e.preventDefault();
+      const email = (m.querySelector('#em') as HTMLInputElement).value;
+      eb.disabled = true; eb.textContent = mode === 'signup' ? 'Creating your wallet…' : 'Logging in…';
+      try { done(mode === 'signup' ? await signUpEmail(email, pw.value) : await logInEmail(email, pw.value)); }
+      catch (err) { toast(errMsg(err), true); eb.disabled = false; eb.textContent = mode === 'signup' ? 'Create account & e-wallet' : 'Log in'; }
+    };
+  });
 }
 
 function renderWallet() {
-  walletBtn.textContent = session.wallet ? short(session.wallet) : cfg?.mode === 'mock' ? 'Play demo' : 'Connect wallet';
+  walletBtn.textContent = session.wallet ? (session.kind === 'ewallet' && session.email ? session.email.split('@')[0] : short(session.wallet)) : 'Sign in';
 }
+
+async function openAccount() {
+  const m = modal(`<h3>Your account</h3><div id="acct"><p>Loading…</p></div>`);
+  const box = m.querySelector('#acct')!;
+  let me: Me;
+  try { me = await api<Me>('/api/me'); } catch (e) { box.innerHTML = `<p>${esc(errMsg(e))}</p>`; return; }
+  const isE = me.kind === 'ewallet';
+  box.innerHTML = `
+    <div class="acct-row"><span>${isE ? 'E-wallet' : esc(session.walletName || 'Wallet')}</span>${me.email ? `<b>${esc(me.email)}</b>` : ''}</div>
+    <div class="bal">${esc(fmt(me.balanceUi))} <small>${esc(sym())}</small></div>
+    <div class="addr-box"><span class="addr" id="ad">${esc(me.wallet)}</span><button class="btn btn-ghost btn-sm" id="cp">Copy</button></div>
+    ${isE ? `<p class="fine">To add ${esc(sym())}, send it to this address on Solana${cfg?.cluster !== 'mainnet-beta' ? ` ${esc(cfg?.cluster ?? '')}` : ''}. Network fees are covered for you.</p>` : ''}
+    <div class="acct-actions">
+      ${cfg?.faucet ? `<button class="btn btn-gold btn-sm" id="fc">Get ${esc(fmt(cfg.faucetAmount))} free test ${esc(sym())}</button>` : ''}
+      ${isE ? `<button class="btn btn-ghost btn-sm" id="wd">Withdraw</button>` : ''}
+      <a class="btn btn-ghost btn-sm" href="#/me" id="mine">My duels</a>
+      <button class="btn btn-ghost btn-sm" id="out">Sign out</button>
+    </div>
+    <form id="wf" class="eform" style="display:none">
+      <input id="wto" placeholder="Send to (Solana address)" required>
+      <input id="wam" type="number" step="any" min="0" placeholder="Amount" required>
+      <input id="wpw" type="password" autocomplete="current-password" placeholder="Your password" required>
+      <button class="btn btn-gold" style="width:100%">Withdraw</button>
+    </form>`;
+  (box.querySelector('#cp') as HTMLButtonElement).onclick = async () => { try { await navigator.clipboard.writeText(me.wallet); toast('Address copied'); } catch { toast('Copy failed. Select the address and copy it.', true); } };
+  (box.querySelector('#out') as HTMLButtonElement).onclick = async () => { await disconnect(); renderWallet(); closeModal(); toast('Signed out'); route(); };
+  (box.querySelector('#mine') as HTMLElement).onclick = closeModal;
+  const fc = box.querySelector('#fc') as HTMLButtonElement | null;
+  if (fc) fc.onclick = async () => {
+    fc.disabled = true; fc.textContent = 'Minting test tokens…';
+    try { const r = await api<{ amountUi: string }>('/api/me/faucet', {}); toast(`${fmt(r.amountUi)} test ${sym()} added ✓`); openAccount(); }
+    catch (e) { toast(errMsg(e), true); fc.disabled = false; fc.textContent = `Get ${fmt(cfg!.faucetAmount)} free test ${sym()}`; }
+  };
+  const wd = box.querySelector('#wd') as HTMLButtonElement | null, wf = box.querySelector('#wf') as HTMLFormElement;
+  if (wd) wd.onclick = () => { wf.style.display = wf.style.display === 'none' ? 'grid' : 'none'; };
+  wf.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = wf.querySelector('button')!; b.disabled = true; b.textContent = 'Sending…';
+    try {
+      await api('/api/me/withdraw', { to: (wf.querySelector('#wto') as HTMLInputElement).value.trim(), amount: Number((wf.querySelector('#wam') as HTMLInputElement).value), password: (wf.querySelector('#wpw') as HTMLInputElement).value });
+      toast('Withdrawal sent ✓'); openAccount();
+    } catch (err) { toast(errMsg(err), true); b.disabled = false; b.textContent = 'Withdraw'; }
+  };
+}
+
 walletBtn.onclick = async () => {
-  if (session.wallet) {
-    const m = modal(`<h3>${esc(short(session.wallet))}</h3><p class="addr">${esc(session.wallet)}</p><div style="display:flex;gap:10px;margin-top:22px"><a class="btn btn-ghost btn-sm" href="#/me" id="mine">My duels</a><button class="btn btn-ghost btn-sm" id="out">Disconnect</button></div>`);
-    (m.querySelector('#out') as HTMLButtonElement).onclick = () => { session.clear(); renderWallet(); closeModal(); route(); };
-    (m.querySelector('#mine') as HTMLElement).onclick = closeModal;
-  } else await requireWallet();
+  if (session.token) await openAccount();
+  else await requireWallet();
 };
 
 // --------------------------------------------------------------- HOME
@@ -273,20 +369,15 @@ async function duel(id: string) {
     ov.style.display = 'grid';
     for (const [sel, fn] of Object.entries(handlers)) {
       const b = ov.querySelector(sel) as HTMLButtonElement | null;
-      if (b) b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(errMsg(e), true); } finally { b.disabled = false; } };
+      if (b) b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(errMsg(e), true); refresh().catch(() => renderOverlay()); } finally { b.disabled = false; } };
     }
   };
 
   const stake = async () => {
     if (!(await requireWallet())) return;
-    toast('Approve the stake in your wallet…');
-    const sig = await sendStake(cfg!, id);
-    toast('Stake sent, confirming…');
-    for (let i = 0; i < 20; i++) {
-      try { await api(`/api/matches/${id}/deposit`, { signature: sig }); toast('Stake confirmed ✓'); return refresh(); }
-      catch (e) { if (e instanceof ApiError && e.status === 425) { await new Promise((r) => setTimeout(r, 2000)); continue; } throw e; }
-    }
-    throw new Error('Still confirming. Refresh in a minute; your stake is safe.');
+    await stakeTokens(cfg!, id, (msg) => { ov.innerHTML = `<div><div class="spinner"></div><p>${esc(msg)}</p></div>`; });
+    toast('Stake confirmed ✓');
+    await refresh();
   };
 
   const play = async () => {

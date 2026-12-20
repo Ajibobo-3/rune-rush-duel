@@ -21,7 +21,11 @@ export const config = {
   feeBps: num('FEE_BPS', 500), // 5% of the pot
   minStake: num('MIN_STAKE', 100), // whole tokens
   maxStake: num('MAX_STAKE', 1_000_000),
-  dbPath: process.env.DB_PATH ?? 'data/rune-rush.db',
+  dataDir: process.env.DATA_DIR ?? 'data',
+  dbPath: process.env.DB_PATH ?? `${process.env.DATA_DIR ?? 'data'}/rune-rush.db`,
+  walletEncKey: process.env.WALLET_ENC_KEY ?? '',
+  faucetAmount: num('FAUCET_AMOUNT', 10_000),
+  faucetCooldownMs: num('FAUCET_COOLDOWN_HOURS', 6) * 3600_000,
   openMatchTtlMs: num('OPEN_MATCH_TTL_HOURS', 24) * 3600_000,
   reserveTtlMs: num('RESERVE_TTL_MINUTES', 5) * 60_000,
   runGraceMs: num('RUN_GRACE_SECONDS', 60) * 1000,
@@ -30,6 +34,7 @@ export const config = {
 };
 
 if (config.feeBps < 0 || config.feeBps > 2000) throw new Error('FEE_BPS must be between 0 and 2000');
-if (config.chainMode === 'solana' && (!config.stakeMint || !config.vaultSecret)) {
-  throw new Error('CHAIN_MODE=solana needs STAKE_MINT and VAULT_SECRET. Run `npm run setup:devnet` first.');
+export const isTestNet = config.cluster !== 'mainnet-beta';
+if (config.chainMode === 'solana' && !isTestNet && (!config.stakeMint || !config.vaultSecret)) {
+  throw new Error('On mainnet, CHAIN_MODE=solana needs STAKE_MINT and VAULT_SECRET.');
 }
