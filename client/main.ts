@@ -672,7 +672,7 @@ async function route() {
 async function boot() {
   try {
     cfg = await api<Config>('/api/config');
-    document.getElementById('net-badge')!.textContent = cfg.mode === 'mock' ? 'demo mode' : cfg.cluster;
+    document.getElementById('net-badge')!.textContent = cfg.mode === 'mock' ? 'demo mode' : cfg.cluster === 'mainnet-beta' ? 'live' : cfg.cluster;
   } catch { cfg = null; document.getElementById('net-badge')!.textContent = 'preview'; }
   renderWallet();
   window.addEventListener('hashchange', route);
