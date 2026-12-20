@@ -190,7 +190,7 @@ async function main() {
     let waitingFor = '';
     const holding = express();
     holding.use((_req, res) => { res.status(503).json({ error: waitingFor ? `Game server is starting: waiting for devnet SOL in the vault (${waitingFor}).` : 'Game server is starting up. Try again in a minute.' }); });
-    const holdServer = holding.listen(config.port);
+    const holdServer = holding.listen(config.port, '0.0.0.0');
     const b = await bootstrapDevnet(config.rpcUrl, config.dataDir, (v) => { waitingFor = v; });
     await new Promise<void>((r) => holdServer.close(() => r()));
     mint = mint || b.mint; vaultSecret = vaultSecret || b.vaultSecret;
@@ -209,7 +209,7 @@ async function main() {
     try { svc.sweep(); await svc.processPayouts(); } catch (e) { console.error('[worker]', e); } finally { busy = false; }
   }, 4000);
 
-  app.listen(config.port, () => {
+  app.listen(config.port, '0.0.0.0', () => {
     console.log(`Rune Rush Duel API on http://localhost:${config.port}  (chain: ${chain.mode}, mint: ${chain.mint}, vault: ${chain.vaultOwner})`);
     if (chain.mode === 'mock') console.log('MOCK MODE: no real tokens move. Set CHAIN_MODE=solana for devnet/mainnet.');
   });
