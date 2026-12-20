@@ -284,3 +284,9 @@ footer .col h4 { color: var(--text); font-size: 13px; margin-bottom: 8px; }
 .acct-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px; }
 .spinner { width: 42px; height: 42px; border-radius: 50%; border: 3px solid rgba(247,179,59,.2); border-top-color: var(--gold); margin: 0 auto 14px; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.ca-chip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:22px;padding:10px 12px;border:1px solid rgba(247,179,59,.35);border-radius:14px;background:rgba(247,179,59,.07);max-width:100%;width:fit-content}
+.ca-chip .ca-tag{font:700 11px/1 Unbounded,sans-serif;letter-spacing:.08em;color:#f7b33b}
+.ca-chip code{font:500 12.5px/1.3 "JetBrains Mono",monospace;color:#eee;word-break:break-all;min-width:0}
+.ca-chip .ca-copy{border:0;border-radius:9px;padding:7px 12px;font:700 12px Manrope,sans-serif;background:linear-gradient(135deg,#ffd27a,#f7931a);color:#1a1205;cursor:pointer}
+footer .ca-chip{margin:12px 0 4px}
